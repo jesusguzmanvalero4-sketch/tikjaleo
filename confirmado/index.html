@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>TikJaleo · Cuenta confirmada</title>
+<style>
+  :root { --rojo:#b3202a; --verde:#1d6b38; --verde-osc:#0f3d20; --papel:#fbf1dc; --tinta:#3a2414; --serif:Georgia,'Times New Roman',serif; }
+  * { box-sizing:border-box; }
+  body {
+    margin:0; min-height:100vh; display:grid; place-items:center; padding:20px;
+    font:16px/1.5 'Segoe UI',system-ui,-apple-system,sans-serif; color:var(--tinta);
+    background:
+      radial-gradient(circle at 20% 15%, rgba(255,255,255,.08) 0 2px, transparent 3px) 0 0/46px 46px,
+      radial-gradient(ellipse at top,#3a0d14,#12060a 70%);
+  }
+  .tarjeta {
+    width:min(420px,100%); padding:28px 26px; border-radius:14px; text-align:center;
+    border:7px solid transparent;
+    background-image:linear-gradient(var(--papel),var(--papel)),repeating-linear-gradient(45deg,#d8232d 0 12px,#fff 12px 24px);
+    background-origin:border-box; background-clip:padding-box,border-box;
+    box-shadow:0 18px 50px rgba(0,0,0,.55);
+  }
+  .logo { font:italic 900 2.2em var(--serif); color:var(--verde-osc); }
+  .logo span { color:var(--rojo); }
+  .icono { font-size:3.4em; margin:10px 0 0; }
+  h1 { margin:6px 0 10px; font:italic 900 1.5em var(--serif); color:var(--verde); }
+  h1.mal { color:var(--rojo); }
+  p { margin:0 0 10px; }
+  .pie { margin-top:16px; font-size:.85em; opacity:.65; }
+  .oculto { display:none; }
+</style>
+</head>
+<body>
+  <main class="tarjeta">
+    <div class="logo">Tik<span>Jaleo</span></div>
+
+    <section id="ok">
+      <div class="icono">✅</div>
+      <h1>¡Cuenta confirmada!</h1>
+      <p>Ya puedes cerrar esta página.</p>
+      <p>Vuelve a <b>TikJaleo</b> en tu ordenador e <b>inicia sesión</b> con tu email y tu contraseña.</p>
+    </section>
+
+    <section id="mal" class="oculto">
+      <div class="icono">⏰</div>
+      <h1 class="mal">Este enlace ya no vale</h1>
+      <p>Puede que ya lo hayas usado o que haya caducado.</p>
+      <p>Prueba a <b>iniciar sesión</b> en TikJaleo. Si te dice que falta confirmar el email, vuelve a crear la cuenta y te llegará un correo nuevo.</p>
+    </section>
+
+    <p class="pie">TikJaleo · juegos interactivos para directos</p>
+  </main>
+<script>
+  // Supabase deja datos en la URL (#access_token=… o #error=…). No se usan ni se envían a ningún sitio:
+  // solo se mira si hubo error y se borran de la barra de direcciones.
+  var datos = new URLSearchParams(location.hash.slice(1) || location.search.slice(1));
+  if (datos.get('error') || datos.get('error_code')) {
+    document.getElementById('ok').className = 'oculto';
+    document.getElementById('mal').className = '';
+  }
+  if (location.hash || location.search) history.replaceState(null, '', location.pathname);
+</script>
+</body>
+</html>
