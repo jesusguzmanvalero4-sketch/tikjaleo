@@ -44,6 +44,8 @@
   nav{display:flex;gap:22px;margin-left:auto}
   nav a{text-decoration:none;color:var(--suave);font-weight:600;font-size:.95em}
   nav a:hover{color:#fff}
+  .cuenta-link{text-decoration:none;color:var(--suave);font-weight:600;font-size:.95em;white-space:nowrap}
+  .cuenta-link:hover{color:#fff}
   .boton{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:13px 24px;border-radius:999px;font-weight:800;text-decoration:none;border:0;cursor:pointer;font-size:1em;transition:transform .15s,box-shadow .15s}
   .boton:hover{transform:translateY(-2px)}
   .boton.oro{background:linear-gradient(180deg,#ffd970,var(--oro-osc));color:#3a2005;box-shadow:0 6px 24px rgba(245,196,69,.35)}
@@ -141,7 +143,7 @@
 
   @media (max-width:900px){
     nav{display:none}
-    .barra .boton{margin-left:auto}
+    .cuenta-link{margin-left:auto}
     .portada{grid-template-columns:1fr;padding-top:40px;text-align:center}
     .portada p.sub{margin-inline:auto}
     .acciones{justify-content:center}
@@ -159,6 +161,7 @@
     .montaje{height:380px}
     .movil{width:170px}
   }
+  @media (max-width:480px){ .cuenta-link span{display:none} .cuenta-link{font-size:1.3em} }
 </style>
 </head>
 <body id="inicio">
@@ -174,6 +177,7 @@
       <a href="#precios">Precios</a>
       <a href="#preguntas">Preguntas</a>
     </nav>
+    <a class="cuenta-link" href="cuenta/" aria-label="Mi cuenta">👤<span> Mi cuenta</span></a>
     <a class="boton oro peq descargar" href="#">⬇ Descargar</a>
   </div>
 </header>
