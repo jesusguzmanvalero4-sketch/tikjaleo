@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TikJaleo · Juegos interactivos para tus directos de TikTok</title>
+<meta name="description" content="Juegos para tus directos de TikTok que tu público controla con regalos. Descarga TikJaleo para Windows y monta el jaleo en 5 minutos.">
+<meta property="og:title" content="TikJaleo · Juegos para tus directos de TikTok">
+<meta property="og:description" content="Tu público decora (o destroza) el árbol con sus regalos. Para TikTok LIVE Studio y OBS.">
+<meta property="og:image" content="https://tikjaleo.com/img/juego.jpg">
+<link rel="icon" href="img/icono.png">
+<style>
+  :root{
+    --rojo:#d42a35; --rojo-osc:#7d1219; --verde:#2f9a55; --verde-osc:#0f3d20;
+    --oro:#f5c445; --oro-osc:#c9951b; --papel:#fbf1dc; --tinta:#f6eee4; --suave:#c9b8a8;
+    --fondo:#12070b; --panel:#1d0e13; --borde:rgba(245,196,69,.22);
+    --serif:Georgia,'Times New Roman',serif;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0; color:var(--tinta); font:17px/1.6 'Segoe UI',system-ui,-apple-system,sans-serif;
+    background:
+      radial-gradient(circle at 20% 15%,rgba(255,255,255,.07) 0 1.5px,transparent 2.5px) 0 0/52px 52px,
+      radial-gradient(circle at 70% 60%,rgba(255,255,255,.05) 0 1px,transparent 2px) 0 0/37px 37px,
+      radial-gradient(ellipse at top,#3b0d15 0,#12070b 60%) fixed;
+    background-color:var(--fondo);
+  }
+  a{color:inherit}
+  img{max-width:100%;display:block}
+  .ancho{width:min(1140px,100% - 40px);margin-inline:auto}
+
+  /* Aviso de arriba */
+  .aviso{background:linear-gradient(90deg,var(--rojo-osc),var(--rojo),var(--rojo-osc));text-align:center;font-size:.92em;padding:8px 14px;font-weight:600}
+  .aviso b{color:var(--oro)}
+
+  /* Cabecera */
+  header{position:sticky;top:0;z-index:10;background:rgba(18,7,11,.86);backdrop-filter:blur(10px);border-bottom:1px solid var(--borde)}
+  .barra{display:flex;align-items:center;gap:24px;height:70px}
+  .marca{display:flex;align-items:center;gap:10px;text-decoration:none;font:italic 900 1.7em var(--serif);color:#fff}
+  .marca img{width:40px;height:40px;border-radius:10px}
+  .marca span{color:var(--rojo)}
+  nav{display:flex;gap:22px;margin-left:auto}
+  nav a{text-decoration:none;color:var(--suave);font-weight:600;font-size:.95em}
+  nav a:hover{color:#fff}
+  .boton{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:13px 24px;border-radius:999px;font-weight:800;text-decoration:none;border:0;cursor:pointer;font-size:1em;transition:transform .15s,box-shadow .15s}
+  .boton:hover{transform:translateY(-2px)}
+  .boton.oro{background:linear-gradient(180deg,#ffd970,var(--oro-osc));color:#3a2005;box-shadow:0 6px 24px rgba(245,196,69,.35)}
+  .boton.rojo{background:linear-gradient(180deg,#ef4550,var(--rojo-osc));color:#fff;box-shadow:0 6px 24px rgba(212,42,53,.4)}
+  .boton.linea{border:2px solid var(--borde);color:#fff;background:transparent}
+  .boton.peq{padding:9px 18px;font-size:.92em}
+
+  /* Portada */
+  .portada{display:grid;grid-template-columns:1.05fr 1fr;gap:40px;align-items:center;padding:64px 0 40px}
+  .chapa{display:inline-block;padding:6px 14px;border-radius:999px;border:1px solid var(--borde);color:var(--oro);font-weight:700;font-size:.85em;letter-spacing:.04em;text-transform:uppercase}
+  h1{font:italic 900 clamp(2.3em,5vw,3.6em)/1.08 var(--serif);margin:18px 0 16px}
+  h1 em{color:var(--oro);font-style:italic}
+  .portada p.sub{font-size:1.15em;color:var(--suave);margin:0 0 28px;max-width:34em}
+  .acciones{display:flex;flex-wrap:wrap;gap:14px;align-items:center}
+  .nota{font-size:.85em;color:var(--suave);margin-top:14px}
+
+  /* Montaje: portátil + móvil */
+  .montaje{position:relative;height:520px}
+  .portatil{position:absolute;left:0;top:70px;width:82%}
+  .portatil .pantalla{border:10px solid #222;border-bottom-width:14px;border-radius:14px 14px 0 0;background:#111;overflow:hidden;aspect-ratio:929/600;box-shadow:0 20px 60px rgba(0,0,0,.6)}
+  .portatil .pantalla img{width:100%;height:100%;object-fit:cover;object-position:top left}
+  .portatil .base{height:14px;margin:0 -7%;background:linear-gradient(#3a3a3a,#1a1a1a);border-radius:0 0 14px 14px}
+  .movil{position:absolute;right:0;top:0;width:250px;aspect-ratio:9/16;border:9px solid #0b0b0b;border-radius:34px;overflow:hidden;background:#000;box-shadow:0 30px 70px rgba(0,0,0,.7),0 0 0 2px #333;transform:rotate(4deg)}
+  .movil img{width:100%;height:100%;object-fit:cover}
+  .movil::before{content:"";position:absolute;top:8px;left:50%;translate:-50% 0;width:70px;height:18px;border-radius:12px;background:#0b0b0b;z-index:2}
+  .directo{position:absolute;z-index:3;top:34px;left:14px;background:var(--rojo);color:#fff;font-weight:800;font-size:.7em;padding:2px 8px;border-radius:6px;letter-spacing:.05em}
+  .burbuja{position:absolute;z-index:4;background:var(--papel);color:#3a2414;font-weight:700;font-size:.85em;padding:8px 14px;border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.5);white-space:nowrap}
+  .burbuja.b1{right:215px;top:120px;animation:flota 4s ease-in-out infinite}
+  .burbuja.b2{right:205px;top:300px;animation:flota 4s ease-in-out -2s infinite}
+  @keyframes flota{50%{transform:translateY(-8px)}}
+
+  .compat{display:flex;flex-wrap:wrap;justify-content:center;gap:12px 34px;padding:22px 0;border-block:1px solid var(--borde);color:var(--suave);font-weight:600;font-size:.95em}
+  .compat b{color:#fff}
+
+  /* Secciones */
+  section{padding:80px 0 20px;scroll-margin-top:40px}
+  .titulo{text-align:center;max-width:720px;margin:0 auto 44px}
+  .titulo h2{font:italic 900 clamp(1.9em,3.6vw,2.6em)/1.15 var(--serif);margin:12px 0 10px}
+  .titulo p{color:var(--suave);margin:0}
+
+  .pasos{display:grid;grid-template-columns:repeat(3,1fr);gap:22px}
+  .paso{background:var(--panel);border:1px solid var(--borde);border-radius:20px;padding:28px}
+  .paso .num{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;font:900 1.2em var(--serif);background:var(--rojo);color:#fff;margin-bottom:14px}
+  .paso h3{margin:0 0 6px;font-size:1.15em}
+  .paso p{margin:0;color:var(--suave);font-size:.95em}
+
+  /* Juego */
+  .juego{display:grid;grid-template-columns:330px 1fr;gap:44px;align-items:center;background:linear-gradient(135deg,rgba(47,154,85,.16),rgba(212,42,53,.12));border:1px solid var(--borde);border-radius:28px;padding:36px}
+  .juego img{border-radius:20px;box-shadow:0 20px 50px rgba(0,0,0,.55)}
+  .juego h3{font:italic 900 2.1em var(--serif);margin:6px 0 8px}
+  .juego p{color:var(--suave)}
+  .regalos{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin:22px 0 0}
+  .regalos div{background:rgba(0,0,0,.25);border-radius:16px;padding:16px 18px}
+  .regalos h4{margin:0 0 8px;font-size:1em}
+  .regalos ul{margin:0;padding-left:18px;color:var(--suave);font-size:.93em}
+  .ayuda h4{color:#6fdc94}.sabo h4{color:#ff7b84}
+  .pronto{margin-top:22px;text-align:center;color:var(--suave);font-size:.95em}
+  .pronto b{color:var(--oro)}
+
+  .funciones{display:grid;grid-template-columns:repeat(3,1fr);gap:20px}
+  .funcion{background:var(--panel);border:1px solid var(--borde);border-radius:20px;padding:24px}
+  .funcion .ico{font-size:1.9em}
+  .funcion h3{margin:8px 0 6px;font-size:1.08em}
+  .funcion p{margin:0;color:var(--suave);font-size:.94em}
+
+  /* Precios */
+  .precios{display:grid;grid-template-columns:repeat(2,minmax(0,360px));justify-content:center;gap:24px}
+  .plan{position:relative;background:var(--panel);border:1px solid var(--borde);border-radius:24px;padding:32px 28px;text-align:center}
+  .plan.top{border:2px solid var(--oro);background:linear-gradient(180deg,rgba(245,196,69,.1),var(--panel) 50%);box-shadow:0 20px 60px rgba(245,196,69,.12)}
+  .plan .cinta{position:absolute;top:-14px;left:50%;translate:-50% 0;background:var(--oro);color:#3a2005;font-weight:800;font-size:.8em;padding:4px 14px;border-radius:999px;white-space:nowrap}
+  .plan h3{margin:0;font-size:1.2em;color:var(--suave)}
+  .plan .precio{font:900 3em var(--serif);margin:10px 0 0;color:#fff}
+  .plan .precio small{font:600 .35em 'Segoe UI',sans-serif;color:var(--suave)}
+  .plan ul{list-style:none;padding:0;margin:20px 0 26px;text-align:left}
+  .plan li{padding:6px 0 6px 28px;position:relative;font-size:.95em}
+  .plan li::before{content:"✓";position:absolute;left:4px;color:#6fdc94;font-weight:900}
+  .plan .boton{width:100%}
+  .legal-precio{text-align:center;color:var(--suave);font-size:.85em;margin-top:20px}
+
+  /* Preguntas */
+  .faq{max-width:780px;margin:0 auto}
+  details{background:var(--panel);border:1px solid var(--borde);border-radius:16px;margin-bottom:12px;padding:0 22px}
+  summary{cursor:pointer;font-weight:700;padding:18px 0;list-style:none;display:flex;justify-content:space-between;gap:12px}
+  summary::after{content:"+";color:var(--oro);font-size:1.3em;line-height:1}
+  details[open] summary::after{content:"−"}
+  details p{margin:0 0 18px;color:var(--suave)}
+
+  /* Descarga final */
+  .final{margin:80px auto 0;text-align:center;padding:56px 24px;border-radius:28px;background:linear-gradient(135deg,var(--rojo-osc),#4a0a10 50%,var(--verde-osc));border:1px solid var(--borde)}
+  .final h2{font:italic 900 clamp(1.8em,3.5vw,2.5em) var(--serif);margin:0 0 10px}
+  .final p{color:#f0dcd0;margin:0 0 26px}
+
+  footer{padding:50px 0 40px;color:var(--suave);font-size:.85em;text-align:center}
+  footer p{margin:4px 0}
+
+  @media (max-width:900px){
+    nav{display:none}
+    .barra .boton{margin-left:auto}
+    .portada{grid-template-columns:1fr;padding-top:40px;text-align:center}
+    .portada p.sub{margin-inline:auto}
+    .acciones{justify-content:center}
+    .montaje{height:440px;max-width:520px;margin:0 auto;width:100%}
+    .movil{width:200px}
+    .burbuja{display:none}
+    .pasos,.funciones{grid-template-columns:1fr}
+    .juego{grid-template-columns:1fr;padding:24px}
+    .juego img{max-width:300px;margin:0 auto}
+    .regalos{grid-template-columns:1fr}
+    .precios{grid-template-columns:1fr}
+  }
+  @media (max-width:520px){
+    .barra .boton{display:none}
+    .montaje{height:380px}
+    .movil{width:170px}
+  }
+</style>
+</head>
+<body id="inicio">
+
+<div class="aviso">🎄 <b>Nuevo:</b> «Decora el árbol», el juego de Navidad para tus directos de TikTok</div>
+
+<header>
+  <div class="ancho barra">
+    <a class="marca" href="#inicio"><img src="img/icono.png" alt=""><b>Tik<span>Jaleo</span></b></a>
+    <nav>
+      <a href="#como">Cómo funciona</a>
+      <a href="#juegos">Juegos</a>
+      <a href="#precios">Precios</a>
+      <a href="#preguntas">Preguntas</a>
+    </nav>
+    <a class="boton oro peq descargar" href="#">⬇ Descargar</a>
+  </div>
+</header>
+
+<main class="ancho">
+  <div class="portada">
+    <div>
+      <span class="chapa">⚡ Juegos interactivos para TikTok LIVE</span>
+      <h1>Tu público decora <em>(o destroza)</em> tu árbol en directo</h1>
+      <p class="sub">Cada regalo que te mandan hace algo en el juego: unos te ayudan, otros lo sabotean. Más jaleo, más regalos y un directo que nadie quiere perderse.</p>
+      <div class="acciones">
+        <a class="boton rojo descargar" href="#">⬇ Descargar para Windows</a>
+        <a class="boton linea" href="#precios">Ver precios</a>
+      </div>
+      <p class="nota">Para Windows 10 y 11 · Listo en 5 minutos · Sin permanencia</p>
+    </div>
+
+    <div class="montaje" aria-hidden="true">
+      <div class="portatil">
+        <div class="pantalla"><img src="img/app.jpg" alt=""></div>
+        <div class="base"></div>
+      </div>
+      <div class="movil">
+        <span class="directo">EN DIRECTO</span>
+        <img src="img/juego.jpg" alt="">
+      </div>
+      <div class="burbuja b1">🌹 Laura: +1 bola</div>
+      <div class="burbuja b2">🍩 Dani soltó el gato 🐈</div>
+    </div>
+  </div>
+
+  <div class="compat">
+    <span>✅ <b>TikTok LIVE Studio</b></span>
+    <span>✅ <b>OBS Studio</b></span>
+    <span>✅ <b>Pantalla vertical 9:16</b></span>
+    <span>✅ <b>Actualizaciones automáticas</b></span>
+  </div>
+
+  <section id="como">
+    <div class="titulo">
+      <span class="chapa">Cómo funciona</span>
+      <h2>Del instalador al directo en 3 pasos</h2>
+      <p>No necesitas saber de ordenadores. Si sabes hacer un directo, sabes usar TikJaleo.</p>
+    </div>
+    <div class="pasos">
+      <div class="paso"><div class="num">1</div><h3>Descarga e instala</h3><p>Descarga TikJaleo para Windows, ábrelo y se instala solo. Queda un acceso directo en tu escritorio.</p></div>
+      <div class="paso"><div class="num">2</div><h3>Crea tu cuenta</h3><p>Regístrate con tu email dentro de la app y elige tu plan. En cuanto pagas, todo se desbloquea al momento.</p></div>
+      <div class="paso"><div class="num">3</div><h3>Conecta tu directo</h3><p>Añade el juego como «Captura de ventana» en LIVE Studio u OBS, escribe tu usuario de TikTok y a jugar.</p></div>
+    </div>
+  </section>
+
+  <section id="juegos">
+    <div class="titulo">
+      <span class="chapa">Juegos</span>
+      <h2>Los regalos mandan</h2>
+      <p>Tú eliges qué hace cada regalo y cuánto. Estas son las reglas que vienen de serie.</p>
+    </div>
+    <div class="juego">
+      <img src="img/juego.jpg" alt="Captura del juego Decora el árbol: un árbol de Navidad con luces y regalos de TikTok a los lados" loading="lazy">
+      <div>
+        <span class="chapa">🎄 Navidad</span>
+        <h3>Decora el árbol</h3>
+        <p>Paséate por el salón y cuelga bolas en el árbol mientras tu público te ayuda… o te lo pone muy difícil. Cuando el árbol está completo empieza la cuenta atrás: si nadie lo sabotea, ¡victoria y +1 win!</p>
+        <div class="regalos">
+          <div class="ayuda"><h4>💚 Regalos que ayudan</h4><ul><li>🌹 Rosa: +1 bola</li><li>🍿 Palomitas: +5 bolas</li><li>✨ +3 luces de colores</li><li>💝 +10 bolas de golpe</li></ul></div>
+          <div class="sabo"><h4>💥 Regalos que sabotean</h4><ul><li>💡 Apagón: se va la luz</li><li>🐈 Un gato tira 40 bolas</li><li>🌲 El árbol crece y faltan más</li><li>💣 Tiran el árbol al suelo</li></ul></div>
+        </div>
+      </div>
+    </div>
+    <p class="pronto">🎁 <b>Vienen más juegos</b> y se añaden a tu suscripción sin pagar nada más.</p>
+  </section>
+
+  <section id="funciones">
+    <div class="titulo">
+      <span class="chapa">Todo incluido</span>
+      <h2>Hecho para streamers</h2>
+    </div>
+    <div class="funciones">
+      <div class="funcion"><div class="ico">🎁</div><h3>Regalos a tu gusto</h3><p>Elige qué hace cada regalo de TikTok y cuántas monedas cuesta. Hay un catálogo para añadirlos con un clic.</p></div>
+      <div class="funcion"><div class="ico">🏆</div><h3>Contador de wins</h3><p>Ponte una meta para el directo (por ejemplo 10 wins) y que tu público te ayude a llegar.</p></div>
+      <div class="funcion"><div class="ico">🧪</div><h3>Modo prueba</h3><p>Simula regalos sin estar en directo para ensayar o para enseñárselo a tu comunidad.</p></div>
+      <div class="funcion"><div class="ico">🔊</div><h3>Sonidos y efectos</h3><p>Cada acción tiene su sonido y su animación para que el directo se oiga y se vea con ganas.</p></div>
+      <div class="funcion"><div class="ico">🏷️</div><h3>Tu marca</h3><p>Pon tu nombre en el juego para que quien entre a tu directo sepa dónde está.</p></div>
+      <div class="funcion"><div class="ico">🔄</div><h3>Siempre al día</h3><p>Las mejoras y los juegos nuevos se descargan solos. No tienes que volver a instalar nada.</p></div>
+    </div>
+  </section>
+
+  <section id="precios">
+    <div class="titulo">
+      <span class="chapa">Precios</span>
+      <h2>Elige tu plan</h2>
+      <p>Todos los juegos incluidos. Cancela cuando quieras.</p>
+    </div>
+    <div class="precios">
+      <div class="plan">
+        <h3>Semanal</h3>
+        <div class="precio">7,99 €<small> / semana</small></div>
+        <ul><li>Todos los juegos</li><li>Regalos y reglas a tu gusto</li><li>Actualizaciones incluidas</li><li>Ideal para probar</li></ul>
+        <a class="boton linea descargar" href="#">Empezar</a>
+      </div>
+      <div class="plan top">
+        <span class="cinta">⭐ El más elegido · ahorras un 33 %</span>
+        <h3>Mensual</h3>
+        <div class="precio">22,99 €<small> / mes</small></div>
+        <ul><li>Todos los juegos</li><li>Regalos y reglas a tu gusto</li><li>Actualizaciones incluidas</li><li>Juegos nuevos sin pagar más</li></ul>
+        <a class="boton oro descargar" href="#">Empezar</a>
+      </div>
+    </div>
+    <p class="legal-precio">IVA incluido. Te suscribes desde la app con tu cuenta. Pago seguro con Stripe. Se renueva solo hasta que lo canceles.</p>
+  </section>
+
+  <section id="preguntas">
+    <div class="titulo">
+      <span class="chapa">Preguntas</span>
+      <h2>Preguntas frecuentes</h2>
+    </div>
+    <div class="faq">
+      <details><summary>¿Qué necesito para usar TikJaleo?</summary><p>Un ordenador con Windows 10 u 11 y poder hacer directos en TikTok con TikTok LIVE Studio u OBS.</p></details>
+      <details><summary>Windows dice «Windows protegió tu PC». ¿Es normal?</summary><p>Sí. Sale con los programas nuevos. Pulsa <b>Más información</b> y luego <b>Ejecutar de todas formas</b>.</p></details>
+      <details><summary>¿Cómo pongo el juego en mi directo?</summary><p>En la app pulsa <b>Jugar</b>. Después, en TikTok LIVE Studio o en OBS, añade una fuente de <b>Captura de ventana</b> y elige «Decora el árbol». La ventana ya es vertical, perfecta para TikTok.</p></details>
+      <details><summary>¿Cómo se suscribe uno?</summary><p>Descarga la app, crea tu cuenta con tu email y pulsa <b>Suscribirme</b>. Pagas en una página segura de Stripe y la app se desbloquea sola en unos segundos.</p></details>
+      <details><summary>¿Hay permanencia?</summary><p>No. Puedes cancelar cuando quieras desde el enlace que viene en los correos de pago que te envía Stripe.</p></details>
+      <details><summary>¿Los juegos nuevos se pagan aparte?</summary><p>No. Todos los juegos que vayan saliendo están incluidos en tu suscripción y llegan solos con las actualizaciones.</p></details>
+    </div>
+  </section>
+
+  <div class="final">
+    <h2>Monta el jaleo en tu próximo directo</h2>
+    <p>Descárgalo gratis, crea tu cuenta y elige tu plan cuando quieras empezar.</p>
+    <a class="boton oro descargar" href="#">⬇ Descargar TikJaleo para Windows</a>
+  </div>
+</main>
+
+<footer class="ancho">
+  <p><b>TikJaleo</b> · Juegos interactivos para tus directos</p>
+  <p>TikJaleo no está afiliado, patrocinado ni respaldado por TikTok ni por ByteDance.</p>
+  <p>© 2026 TikJaleo</p>
+</footer>
+
+<script>
+  // Enlace fijo a la última versión publicada en GitHub (no hay que cambiarlo al publicar actualizaciones)
+  var DESCARGA = 'https://github.com/jesusguzmanvalero4-sketch/tikjaleo/releases/latest/download/TikJaleo-Setup.exe';
+  document.querySelectorAll('.descargar').forEach(function (a) { a.href = DESCARGA; });
+</script>
+</body>
+</html>
