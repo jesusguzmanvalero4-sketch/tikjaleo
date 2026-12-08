@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Mi cuenta · TikJaleo</title>
+<link rel="icon" href="../img/favicon.png">
+<link rel="apple-touch-icon" href="../img/icono.png">
+<style>
+  :root{
+    --rojo:#d42a35; --rojo-osc:#7d1219; --verde:#2f9a55; --oro:#f5c445; --oro-osc:#c9951b;
+    --tinta:#f6eee4; --suave:#c9b8a8; --fondo:#12070b; --panel:#1d0e13; --borde:rgba(245,196,69,.22);
+    --serif:Georgia,'Times New Roman',serif;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; color:var(--tinta); font:16px/1.55 'Segoe UI',system-ui,-apple-system,sans-serif; min-height:100vh;
+    background:
+      radial-gradient(circle at 20% 15%,rgba(255,255,255,.07) 0 1.5px,transparent 2.5px) 0 0/52px 52px,
+      radial-gradient(ellipse at top,#3b0d15 0,#12070b 60%) fixed;
+    background-color:var(--fondo);
+  }
+  a{color:var(--oro)}
+  .ancho{width:min(760px,100% - 28px);margin:0 auto;padding:22px 0 60px}
+  .marca{display:flex;align-items:center;gap:10px;text-decoration:none;font:italic 900 1.6em var(--serif);color:#fff;margin-bottom:22px}
+  .marca img{width:40px;height:40px;border-radius:10px}
+  .marca span{color:var(--rojo)}
+  h1{font:italic 900 1.9em var(--serif);margin:0 0 6px}
+  h2{font:italic 800 1.3em var(--serif);margin:0 0 10px;color:var(--oro)}
+  .caja{background:var(--panel);border:1px solid var(--borde);border-radius:18px;padding:20px;margin:16px 0;box-shadow:0 14px 40px rgba(0,0,0,.4)}
+  .nota{color:var(--suave);font-size:.92em}
+  label{display:block;font-size:.9em;color:var(--suave);margin:10px 0 4px}
+  input{width:100%;padding:12px 14px;border-radius:12px;border:1px solid rgba(255,255,255,.15);background:#12070b;color:#fff;font:inherit}
+  input:focus{outline:none;border-color:var(--oro)}
+  .fila{display:flex;gap:10px}
+  .fila>*{flex:1}
+  .rejilla{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
+  @media(max-width:520px){.rejilla{grid-template-columns:1fr}}
+  button{font:inherit;font-weight:800;border:0;border-radius:999px;padding:12px 22px;cursor:pointer}
+  .pri{background:linear-gradient(180deg,#e43a46,var(--rojo));color:#fff;box-shadow:0 8px 20px rgba(212,42,53,.35)}
+  .sec{background:transparent;color:var(--oro);border:1.5px solid var(--oro)}
+  .peq{padding:6px 12px;font-size:.85em}
+  button:disabled{opacity:.6;cursor:wait}
+  .msj{margin-top:10px;padding:10px 14px;border-radius:12px;font-weight:600;display:none}
+  .msj.ok{display:block;background:rgba(47,154,85,.18);border:1px solid rgba(47,154,85,.5)}
+  .msj.mal{display:block;background:rgba(212,42,53,.18);border:1px solid rgba(212,42,53,.5)}
+  .oculto{display:none!important}
+  .estado b{color:var(--oro)}
+  .lista{display:flex;flex-direction:column;gap:10px;margin-top:14px}
+  .cod{border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:12px 14px;background:rgba(0,0,0,.2)}
+  .cod .arriba{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+  .cod .nombre{font-family:ui-monospace,Consolas,monospace;font-weight:800;font-size:1.1em;color:var(--oro)}
+  .cod .datos{color:var(--suave);font-size:.88em;margin-top:4px}
+  .cod.off{opacity:.55}
+  .botones{display:flex;gap:8px}
+  .mayus{text-transform:uppercase}
+</style>
+</head>
+<body>
+<div class="ancho">
+  <a class="marca" href="../"><img src="../img/icono.png" alt=""><b>Tik<span>Jaleo</span></b></a>
+
+  <!-- Iniciar sesión -->
+  <section id="v-entrar" class="caja oculto">
+    <h1>Iniciar sesión</h1>
+    <p class="nota">Entra con el mismo correo y contraseña que usas en la app.</p>
+    <form id="f-entrar">
+      <label for="email">Correo</label>
+      <input id="email" type="email" autocomplete="email" required>
+      <label for="clave">Contraseña</label>
+      <input id="clave" type="password" autocomplete="current-password" required>
+      <div style="margin-top:16px"><button class="pri" type="submit">Entrar</button></div>
+      <div class="msj" id="m-entrar"></div>
+    </form>
+    <p class="nota" style="margin-top:16px">¿Aún no tienes cuenta? <a href="../#inicio">Descarga TikJaleo</a> y créala desde la app.</p>
+  </section>
+
+  <!-- Dentro -->
+  <div id="v-dentro" class="oculto">
+    <section class="caja">
+      <h1>Mi cuenta</h1>
+      <p class="estado" id="estado">Cargando…</p>
+      <button class="sec peq" id="salir">Cerrar sesión</button>
+    </section>
+
+    <section class="caja">
+      <h2>¿Tienes un código de prueba gratis?</h2>
+      <form id="f-canjear" class="fila">
+        <input id="canjear" class="mayus" placeholder="ESCRIBE TU CÓDIGO" required>
+        <button class="pri" type="submit" style="flex:none">Canjear</button>
+      </form>
+      <div class="msj" id="m-canjear"></div>
+    </section>
+
+    <!-- Solo administradores -->
+    <section class="caja oculto" id="admin">
+      <h2>👑 Crear códigos de prueba</h2>
+      <p class="nota">Inventa el nombre y el tiempo que regala. Pásaselo a quien quieras: lo escribe en su app o aquí y se le activa solo.</p>
+      <form id="f-crear">
+        <div class="rejilla">
+          <div><label>Nombre del código</label><input name="codigo" class="mayus" placeholder="Ej.: NAVIDAD7" required></div>
+          <div><label>Nota para ti (opcional)</label><input name="nota" placeholder="Ej.: para streamers de prueba"></div>
+          <div><label>Días gratis</label><input name="dias" type="number" min="0" value="7"></div>
+          <div><label>Horas gratis (además de los días)</label><input name="horas" type="number" min="0" value="0"></div>
+          <div><label>¿Cuántas personas pueden usarlo? (vacío = sin límite)</label><input name="usos_max" type="number" min="1" placeholder="Sin límite"></div>
+          <div><label>Se puede canjear hasta (vacío = siempre)</label><input name="caduca" type="date"></div>
+        </div>
+        <div style="margin-top:16px"><button class="pri" type="submit">➕ Crear código</button></div>
+        <div class="msj" id="m-crear"></div>
+      </form>
+      <div class="lista" id="lista"></div>
+    </section>
+  </div>
+</div>
+
+<script>
+const SUPA = 'https://mymjcctdrqljkgxyqpap.supabase.co';
+const CLAVE = 'sb_publishable_cgJhj6uCn_0-rMxw6ncRiQ_CPSviKYA'; // clave pública (publishable): es la misma que lleva la app
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const GUARDADO = 'tikjaleo-web-sesion';
+let sesion = JSON.parse(localStorage.getItem(GUARDADO) || 'null');
+
+function mensaje(id, texto, ok) { const m = $(id); m.textContent = texto; m.className = 'msj ' + (ok ? 'ok' : 'mal'); }
+function limpiar(id) { $(id).className = 'msj'; }
+function traducir(e) {
+  const t = String(e?.message || e || '');
+  if (/invalid login|invalid_credentials|invalid_grant/i.test(t)) return 'Correo o contraseña incorrectos.';
+  if (/failed to fetch|network/i.test(t)) return 'No hay conexión. Prueba otra vez.';
+  return t || 'Algo ha fallado. Prueba otra vez.';
+}
+
+async function supa(ruta, cuerpo, token) {
+  const r = await fetch(SUPA + ruta, {
+    method: 'POST',
+    headers: { apikey: CLAVE, 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
+    body: JSON.stringify(cuerpo || {}),
+  });
+  const texto = await r.text();
+  let d = null; try { d = texto ? JSON.parse(texto) : null; } catch { d = texto; }
+  if (!r.ok) throw new Error(d?.message || d?.msg || d?.error_description || d?.error || ('Error ' + r.status));
+  return d;
+}
+function guardar(d) {
+  sesion = { access_token: d.access_token, refresh_token: d.refresh_token, expira: Date.now() + (d.expires_in || 3600) * 1000, email: d.user?.email || sesion?.email };
+  localStorage.setItem(GUARDADO, JSON.stringify(sesion));
+}
+async function token() {
+  if (!sesion) return null;
+  if (Date.now() > sesion.expira - 60000) {
+    try { guardar(await supa('/auth/v1/token?grant_type=refresh_token', { refresh_token: sesion.refresh_token })); }
+    catch { salir(); return null; }
+  }
+  return sesion.access_token;
+}
+async function rpc(nombre, cuerpo) {
+  const t = await token();
+  if (!t) throw new Error('Tu sesión ha caducado. Vuelve a entrar.');
+  return supa('/rest/v1/rpc/' + nombre, cuerpo, t);
+}
+function salir() { sesion = null; localStorage.removeItem(GUARDADO); pintar(); }
+
+const fecha = (iso) => new Date(iso).toLocaleString('es-ES', { dateStyle: 'long', timeStyle: 'short' });
+
+async function pintar() {
+  $('#v-entrar').classList.toggle('oculto', !!sesion);
+  $('#v-dentro').classList.toggle('oculto', !sesion);
+  if (!sesion) return;
+  try {
+    const a = await rpc('mi_acceso');
+    let txt = `Correo: <b>${esc(sesion.email || '')}</b><br>`;
+    if (a?.activa) txt += a.regalo ? `✅ Acceso gratis hasta el <b>${esc(fecha(a.hasta))}</b>` : `✅ Suscripción activa hasta el <b>${esc(fecha(a.hasta))}</b>`;
+    else txt += '⛔ No tienes la suscripción activa. Suscríbete desde la app o canjea un código.';
+    $('#estado').innerHTML = txt;
+    $('#admin').classList.toggle('oculto', !a?.admin);
+    if (a?.admin) cargarCodigos();
+  } catch (e) { $('#estado').textContent = traducir(e); }
+}
+
+$('#f-entrar').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const b = e.target.querySelector('button'); b.disabled = true; limpiar('#m-entrar');
+  try {
+    guardar(await supa('/auth/v1/token?grant_type=password', { email: $('#email').value.trim(), password: $('#clave').value }));
+    $('#clave').value = '';
+    pintar();
+  } catch (err) { mensaje('#m-entrar', traducir(err), false); }
+  b.disabled = false;
+});
+$('#salir').addEventListener('click', salir);
+
+$('#f-canjear').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const b = e.target.querySelector('button'); b.disabled = true; limpiar('#m-canjear');
+  try {
+    const r = await rpc('canjear_codigo', { p_codigo: $('#canjear').value.trim().toUpperCase() });
+    mensaje('#m-canjear', `¡Código ${r?.codigo || ''} activado! Tienes acceso gratis hasta el ${fecha(r.hasta)}.`, true);
+    e.target.reset();
+    pintar();
+  } catch (err) { mensaje('#m-canjear', traducir(err), false); }
+  b.disabled = false;
+});
+
+// ---------- códigos (solo admin; la base de datos lo comprueba) ----------
+function pintarCodigos(lista) {
+  $('#lista').innerHTML = (lista || []).map((c) => {
+    const tiempo = [c.dias ? `${c.dias} día${c.dias === 1 ? '' : 's'}` : '', c.horas ? `${c.horas} h` : ''].filter(Boolean).join(' y ') || '—';
+    const usos = `${c.usos} / ${c.usos_max ?? '∞'}`;
+    const quien = (c.quien || []).length ? `<br>Lo han usado: ${esc(c.quien.join(', '))}` : '';
+    return `<div class="cod ${c.activo ? '' : 'off'}">
+      <div class="arriba"><span class="nombre">${esc(c.codigo)}</span>
+        <span class="botones">
+          <button class="sec peq" data-copiar="${esc(c.codigo)}">Copiar</button>
+          <button class="sec peq" data-activar="${esc(c.codigo)}" data-valor="${c.activo ? '0' : '1'}">${c.activo ? 'Desactivar' : 'Activar'}</button>
+        </span></div>
+      <div class="datos">Regala ${esc(tiempo)} · usado ${esc(usos)} · ${c.caduca ? 'hasta el ' + esc(new Date(c.caduca).toLocaleDateString('es-ES')) : 'sin fecha límite'} · ${c.activo ? '🟢 Activo' : '⛔ Desactivado'}${c.nota ? ' · ' + esc(c.nota) : ''}${quien}</div>
+    </div>`;
+  }).join('') || '<p class="nota">Aún no has creado ningún código.</p>';
+}
+async function cargarCodigos() {
+  try { pintarCodigos(await rpc('listar_codigos')); } catch (e) { $('#lista').innerHTML = `<p class="nota">${esc(traducir(e))}</p>`; }
+}
+$('#f-crear').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const f = new FormData(e.target), b = e.target.querySelector('button');
+  b.disabled = true; limpiar('#m-crear');
+  const codigo = String(f.get('codigo') || '').trim().toUpperCase().replace(/\s+/g, '');
+  try {
+    await rpc('crear_codigo', {
+      p_codigo: codigo,
+      p_dias: Math.max(0, parseInt(f.get('dias'), 10) || 0),
+      p_horas: Math.max(0, parseInt(f.get('horas'), 10) || 0),
+      p_usos_max: parseInt(f.get('usos_max'), 10) > 0 ? parseInt(f.get('usos_max'), 10) : null,
+      p_caduca: f.get('caduca') ? new Date(f.get('caduca') + 'T23:59:59').toISOString() : null,
+      p_nota: String(f.get('nota') || '').slice(0, 200),
+    });
+    mensaje('#m-crear', `Código ${codigo} creado.`, true);
+    e.target.reset();
+    cargarCodigos();
+  } catch (err) { mensaje('#m-crear', traducir(err), false); }
+  b.disabled = false;
+});
+$('#lista').addEventListener('click', async (e) => {
+  const copiar = e.target.closest('[data-copiar]'), activar = e.target.closest('[data-activar]');
+  if (copiar) {
+    try { await navigator.clipboard.writeText(copiar.dataset.copiar); copiar.textContent = '¡Copiado!'; } catch { prompt('Copia el código:', copiar.dataset.copiar); }
+  } else if (activar) {
+    activar.disabled = true;
+    try { await rpc('activar_codigo', { p_codigo: activar.dataset.activar, p_activo: activar.dataset.valor === '1' }); } catch (err) { alert(traducir(err)); }
+    cargarCodigos();
+  }
+});
+document.querySelectorAll('.mayus').forEach((i) => i.addEventListener('input', () => { const p = i.selectionStart; i.value = i.value.toUpperCase().replace(/\s+/g, ''); i.setSelectionRange(p, p); }));
+
+pintar();
+</script>
+</body>
+</html>
