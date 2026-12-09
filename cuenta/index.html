@@ -66,6 +66,10 @@
   .carteras{display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin-top:14px;color:var(--suave);font-size:.85em}
   .carteras span{border:1px solid rgba(255,255,255,.15);border-radius:8px;padding:3px 9px;background:rgba(255,255,255,.04)}
   .cambio{margin-top:16px}
+  .renov{margin:12px 0;padding:12px 14px;border-radius:12px;background:rgba(0,0,0,.25);border:1px solid rgba(255,255,255,.1)}
+  .renov.aviso{border-color:rgba(245,196,69,.6);background:rgba(245,196,69,.12)}
+  .renov.urgente{border-color:rgba(228,58,70,.7);background:rgba(228,58,70,.16)}
+  .fila-botones{display:flex;gap:8px;flex-wrap:wrap}
 </style>
 </head>
 <body>
@@ -109,7 +113,14 @@
     <section class="caja">
       <h1>Mi cuenta</h1>
       <p class="estado" id="estado">Cargando…</p>
-      <button class="sec peq" id="salir">Cerrar sesión</button>
+      <div class="renov oculto" id="renov"></div>
+      <div class="msj" id="m-gestion"></div>
+      <div class="fila-botones">
+        <button class="sec peq oculto" id="b-cancelar">Cancelar suscripción</button>
+        <button class="pri peq oculto" id="b-reactivar">Reactivar suscripción</button>
+        <button class="sec peq" id="salir">Cerrar sesión</button>
+      </div>
+      <p class="nota oculto" id="nota-cancelar">Te avisamos 48 h y 24 h antes de cada cobro. Si cancelas, no se te cobra nada más y sigues jugando hasta el final de lo que ya pagaste.</p>
     </section>
 
     <section class="caja oculto" id="suscribirse">
@@ -223,7 +234,7 @@ async function pintar() {
   $('#v-dentro').classList.toggle('oculto', !sesion);
   if (!sesion) return;
   try {
-    const a = await rpc('mi_acceso');
+    const a = await rpc('mi_acceso', { cliente: 'web' });
     let txt = `Correo: <b>${esc(sesion.email || '')}</b><br>`;
     if (a?.activa) txt += a.regalo ? `✅ Acceso gratis hasta el <b>${esc(fecha(a.hasta))}</b>` : `✅ Suscripción activa hasta el <b>${esc(fecha(a.hasta))}</b>`;
     else if (params.get('pagado')) txt += '⏳ ¡Pago recibido! Activando tu cuenta… (tarda unos segundos)';
@@ -231,6 +242,22 @@ async function pintar() {
     if (a?.activa) txt += '<br>Abre la app de TikJaleo en tu ordenador con este mismo correo y ¡a jugar!';
     $('#estado').innerHTML = txt;
     $('#suscribirse').classList.toggle('oculto', !!a?.activa);
+    // renovación: próximo cobro o fin, aviso si faltan menos de 48 h, y cancelar / reactivar
+    const dia = (iso) => new Date(iso).toLocaleString('es-ES', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+    const dinero = a?.importe != null ? (a.importe / 100).toLocaleString('es-ES', { style: 'currency', currency: String(a.moneda || 'eur').toUpperCase() }) : '';
+    const cada = a?.intervalo === 'week' ? ' / semana' : a?.intervalo === 'month' ? ' / mes' : '';
+    const cobra = a?.suscrita && !a.cancela_al_final && a.fin_pago;
+    const cuando = cobra ? a.fin_pago : a?.activa ? a.hasta : null;
+    const horas = cuando ? (new Date(cuando) - Date.now()) / 3600e3 : 1e9;
+    let r = '';
+    if (cobra) r = `💳 Próximo cobro: <b>${esc(dia(a.fin_pago))}</b>${dinero ? ` · <b>${esc(dinero + cada)}</b>` : ''}`;
+    else if (a?.suscrita && a.cancela_al_final) r = `⏳ Suscripción cancelada: no se te cobrará más. Puedes jugar hasta el <b>${esc(dia(a.fin_pago))}</b>`;
+    if (horas > 0 && horas <= 48) r = (cobra ? `⚠️ <b>Tu suscripción se renueva en menos de ${horas <= 24 ? 24 : 48} h.</b><br>` : `⚠️ <b>Tu acceso termina en menos de ${horas <= 24 ? 24 : 48} h.</b><br>`) + (r || `Termina el <b>${esc(dia(cuando))}</b>`);
+    $('#renov').innerHTML = r;
+    $('#renov').className = 'renov' + (r ? '' : ' oculto') + (horas <= 24 ? ' urgente' : horas <= 48 ? ' aviso' : '');
+    $('#b-cancelar').classList.toggle('oculto', !cobra);
+    $('#b-reactivar').classList.toggle('oculto', !(a?.suscrita && a.cancela_al_final));
+    $('#nota-cancelar').classList.toggle('oculto', !a?.suscrita);
     const elegido = sessionStorage.getItem('tj-plan');
     for (const p of ['mes', 'semana']) $('#plan-' + p).classList.toggle('top', elegido ? elegido === p : p === 'mes');
     // vuelve de pagar: comprueba cada 3 s hasta que el aviso de Stripe active la cuenta
@@ -253,6 +280,22 @@ $('#f-entrar').addEventListener('submit', async (e) => {
   b.disabled = false;
 });
 $('#salir').addEventListener('click', salir);
+async function gestionar(accion, boton) {
+  boton.disabled = true; limpiar('#m-gestion');
+  try {
+    const t = await token(); if (!t) throw new Error('Tu sesión ha caducado. Vuelve a entrar.');
+    const d = await supa('/functions/v1/gestionar-suscripcion', { accion }, t);
+    mensaje('#m-gestion', accion === 'cancelar'
+      ? `Suscripción cancelada. No se te cobrará nada más y podrás seguir jugando hasta el ${d?.hasta ? fecha(d.hasta) : 'final de lo pagado'}.`
+      : '¡Suscripción reactivada! Se renovará sola como siempre.', true);
+    await pintar();
+  } catch (err) { mensaje('#m-gestion', traducir(err), false); }
+  boton.disabled = false;
+}
+$('#b-cancelar').addEventListener('click', (e) => {
+  if (confirm('¿Seguro que quieres cancelar tu suscripción?\n\nNo se te cobrará nada más y podrás seguir jugando hasta el final de lo que ya has pagado.')) gestionar('cancelar', e.currentTarget);
+});
+$('#b-reactivar').addEventListener('click', (e) => gestionar('reactivar', e.currentTarget));
 $('#a-registro').addEventListener('click', (e) => { e.preventDefault(); vista = 'registro'; pintar(); });
 $('#a-entrar').addEventListener('click', (e) => { e.preventDefault(); vista = 'entrar'; pintar(); });
 $('#f-registro').addEventListener('submit', async (e) => {
