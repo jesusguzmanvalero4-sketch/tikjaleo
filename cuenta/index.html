@@ -55,6 +55,17 @@
   .cod.off{opacity:.55}
   .botones{display:flex;gap:8px}
   .mayus{text-transform:uppercase}
+  .planes{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
+  @media(max-width:520px){.planes{grid-template-columns:1fr}}
+  .plan{position:relative;border:1.5px solid rgba(255,255,255,.12);border-radius:16px;padding:16px;background:rgba(0,0,0,.25);text-align:center}
+  .plan.top{border-color:var(--oro);box-shadow:0 0 0 1px var(--oro) inset}
+  .plan .cinta{position:absolute;top:-11px;left:50%;transform:translateX(-50%);background:var(--oro);color:#2a1505;font-weight:800;font-size:.75em;padding:3px 10px;border-radius:999px;white-space:nowrap}
+  .plan .precio{font:900 2.1em var(--serif);color:#fff;margin:4px 0 10px}
+  .plan .precio small{font:600 .4em 'Segoe UI',sans-serif;color:var(--suave)}
+  .plan button{width:100%}
+  .carteras{display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin-top:14px;color:var(--suave);font-size:.85em}
+  .carteras span{border:1px solid rgba(255,255,255,.15);border-radius:8px;padding:3px 9px;background:rgba(255,255,255,.04)}
+  .cambio{margin-top:16px}
 </style>
 </head>
 <body>
@@ -73,7 +84,24 @@
       <div style="margin-top:16px"><button class="pri" type="submit">Entrar</button></div>
       <div class="msj" id="m-entrar"></div>
     </form>
-    <p class="nota" style="margin-top:16px">¿Aún no tienes cuenta? <a href="../#inicio">Descarga TikJaleo</a> y créala desde la app.</p>
+    <p class="nota cambio">¿Aún no tienes cuenta? <a href="#" id="a-registro">Créala aquí</a></p>
+  </section>
+
+  <!-- Crear cuenta -->
+  <section id="v-registro" class="caja oculto">
+    <h1>Crear cuenta</h1>
+    <p class="nota">Con este correo y contraseña entrarás también en la app de TikJaleo.</p>
+    <form id="f-registro">
+      <label for="r-email">Correo</label>
+      <input id="r-email" type="email" autocomplete="email" required>
+      <label for="r-clave">Contraseña (mínimo 6 caracteres)</label>
+      <input id="r-clave" type="password" autocomplete="new-password" minlength="6" required>
+      <label for="r-clave2">Repite la contraseña</label>
+      <input id="r-clave2" type="password" autocomplete="new-password" minlength="6" required>
+      <div style="margin-top:16px"><button class="pri" type="submit">Crear cuenta</button></div>
+      <div class="msj" id="m-registro"></div>
+    </form>
+    <p class="nota cambio">¿Ya tienes cuenta? <a href="#" id="a-entrar">Inicia sesión</a></p>
   </section>
 
   <!-- Dentro -->
@@ -82,6 +110,27 @@
       <h1>Mi cuenta</h1>
       <p class="estado" id="estado">Cargando…</p>
       <button class="sec peq" id="salir">Cerrar sesión</button>
+    </section>
+
+    <section class="caja oculto" id="suscribirse">
+      <h2>Elige tu plan</h2>
+      <p class="nota">Todos los juegos incluidos. Cancela cuando quieras. IVA incluido.</p>
+      <div class="planes">
+        <div class="plan" id="plan-semana">
+          <h3 style="margin:0">Semanal</h3>
+          <div class="precio">7,99 €<small> / semana</small></div>
+          <button class="sec" data-plan="semana">Suscribirme</button>
+        </div>
+        <div class="plan top" id="plan-mes">
+          <span class="cinta">⭐ Ahorras un 33 %</span>
+          <h3 style="margin:0">Mensual</h3>
+          <div class="precio">22,99 €<small> / mes</small></div>
+          <button class="pri" data-plan="mes">Suscribirme</button>
+        </div>
+      </div>
+      <div class="carteras"><span>💳 Tarjeta</span><span> Apple Pay</span><span>G Pay</span></div>
+      <p class="nota" style="text-align:center;margin:10px 0 0">Pago seguro con Stripe. Al pagar, la app se desbloquea sola.</p>
+      <div class="msj" id="m-pagar"></div>
     </section>
 
     <section class="caja">
@@ -160,19 +209,33 @@ async function rpc(nombre, cuerpo) {
   return supa('/rest/v1/rpc/' + nombre, cuerpo, t);
 }
 function salir() { sesion = null; localStorage.removeItem(GUARDADO); pintar(); }
+const params = new URLSearchParams(location.search);
+// plan elegido en la portada (?plan=mes|semana): se recuerda hasta después de entrar o crear la cuenta
+if (params.get('plan')) sessionStorage.setItem('tj-plan', params.get('plan'));
+let vista = sesion ? null : 'entrar';
+if (!sesion && params.get('plan') && !localStorage.getItem('tj-web-tuvo-cuenta')) vista = 'registro';
 
 const fecha = (iso) => new Date(iso).toLocaleString('es-ES', { dateStyle: 'long', timeStyle: 'short' });
 
 async function pintar() {
-  $('#v-entrar').classList.toggle('oculto', !!sesion);
+  $('#v-entrar').classList.toggle('oculto', !!sesion || vista === 'registro');
+  $('#v-registro').classList.toggle('oculto', !!sesion || vista !== 'registro');
   $('#v-dentro').classList.toggle('oculto', !sesion);
   if (!sesion) return;
   try {
     const a = await rpc('mi_acceso');
     let txt = `Correo: <b>${esc(sesion.email || '')}</b><br>`;
     if (a?.activa) txt += a.regalo ? `✅ Acceso gratis hasta el <b>${esc(fecha(a.hasta))}</b>` : `✅ Suscripción activa hasta el <b>${esc(fecha(a.hasta))}</b>`;
-    else txt += '⛔ No tienes la suscripción activa. Suscríbete desde la app o canjea un código.';
+    else if (params.get('pagado')) txt += '⏳ ¡Pago recibido! Activando tu cuenta… (tarda unos segundos)';
+    else txt += '⛔ No tienes la suscripción activa. Elige tu plan aquí abajo o canjea un código.';
+    if (a?.activa) txt += '<br>Abre la app de TikJaleo en tu ordenador con este mismo correo y ¡a jugar!';
     $('#estado').innerHTML = txt;
+    $('#suscribirse').classList.toggle('oculto', !!a?.activa);
+    const elegido = sessionStorage.getItem('tj-plan');
+    for (const p of ['mes', 'semana']) $('#plan-' + p).classList.toggle('top', elegido ? elegido === p : p === 'mes');
+    // vuelve de pagar: comprueba cada 3 s hasta que el aviso de Stripe active la cuenta
+    if (params.get('pagado') && !a?.activa && (pintar.intentos = (pintar.intentos || 0) + 1) < 20) setTimeout(pintar, 3000);
+    if (params.get('pagado') && a?.activa) { sessionStorage.removeItem('tj-plan'); history.replaceState(null, '', location.pathname); }
     $('#admin').classList.toggle('oculto', !a?.admin);
     if (a?.admin) cargarCodigos();
   } catch (e) { $('#estado').textContent = traducir(e); }
@@ -183,12 +246,48 @@ $('#f-entrar').addEventListener('submit', async (e) => {
   const b = e.target.querySelector('button'); b.disabled = true; limpiar('#m-entrar');
   try {
     guardar(await supa('/auth/v1/token?grant_type=password', { email: $('#email').value.trim(), password: $('#clave').value }));
+    localStorage.setItem('tj-web-tuvo-cuenta', '1');
     $('#clave').value = '';
     pintar();
   } catch (err) { mensaje('#m-entrar', traducir(err), false); }
   b.disabled = false;
 });
 $('#salir').addEventListener('click', salir);
+$('#a-registro').addEventListener('click', (e) => { e.preventDefault(); vista = 'registro'; pintar(); });
+$('#a-entrar').addEventListener('click', (e) => { e.preventDefault(); vista = 'entrar'; pintar(); });
+$('#f-registro').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const b = e.target.querySelector('button'); limpiar('#m-registro');
+  if ($('#r-clave').value !== $('#r-clave2').value) return mensaje('#m-registro', 'Las contraseñas no coinciden.', false);
+  b.disabled = true;
+  try {
+    const email = $('#r-email').value.trim();
+    const d = await supa('/auth/v1/signup', { email, password: $('#r-clave').value });
+    if (d?.access_token) guardar(d);
+    else guardar(await supa('/auth/v1/token?grant_type=password', { email, password: $('#r-clave').value }));
+    localStorage.setItem('tj-web-tuvo-cuenta', '1');
+    e.target.reset();
+    pintar();
+  } catch (err) {
+    const t = String(err?.message || '');
+    mensaje('#m-registro', /already|registered|exists/i.test(t) ? 'Ese correo ya tiene cuenta: inicia sesión.' : /password/i.test(t) ? 'La contraseña es demasiado corta (mínimo 6).' : traducir(err), false);
+  }
+  b.disabled = false;
+});
+// suscribirse: pide el enlace de pago y abre la página segura de Stripe (con Apple Pay / Google Pay)
+$('#suscribirse').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-plan]'); if (!b) return;
+  const botones = document.querySelectorAll('[data-plan]'); botones.forEach((x) => (x.disabled = true));
+  limpiar('#m-pagar'); const antes = b.textContent; b.textContent = 'Abriendo el pago…';
+  try {
+    const t = await token(); if (!t) throw new Error('Tu sesión ha caducado. Vuelve a entrar.');
+    const d = await supa('/functions/v1/crear-pago', { plan: b.dataset.plan, origen: 'web' }, t);
+    if (!d?.url) throw new Error('No se pudo abrir el pago.');
+    location.assign(d.url);
+    return;
+  } catch (err) { mensaje('#m-pagar', traducir(err), false); }
+  botones.forEach((x) => (x.disabled = false)); b.textContent = antes;
+});
 
 $('#f-canjear').addEventListener('submit', async (e) => {
   e.preventDefault();
