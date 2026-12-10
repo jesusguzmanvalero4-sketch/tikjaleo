@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /confirmado/
+
+Sitemap: https://tikjaleo.com/sitemap.xml
