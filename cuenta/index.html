@@ -117,6 +117,7 @@
       <div style="margin-top:16px"><button class="pri" type="submit">Guardar contraseña</button></div>
       <div class="msj" id="m-nueva"></div>
     </form>
+    <p class="nota cambio"><a href="#" id="a-otro-enlace">¿No funciona? Pide otro enlace</a></p>
   </section>
 
   <!-- Crear cuenta -->
@@ -257,6 +258,10 @@ if (!sesion && params.get('plan') && !localStorage.getItem('tj-web-tuvo-cuenta')
 
 // Enlaces de los correos: traen la sesión tras la # (recuperar contraseña o confirmar correo)
 const hash = new URLSearchParams(location.hash.slice(1));
+// Enlace nuevo del correo de contraseña: ?recuperar=<código>. El código solo se gasta al pulsar «Guardar contraseña»
+// (las vistas previas de los correos abren el enlace solas y gastaban el enlace de antes).
+let codigoRecuperar = params.get('recuperar') || '';
+if (codigoRecuperar) vista = 'nueva';
 const avisoEnlace = hash.get('error_description') ? 'El enlace no es válido o ha caducado. Pide otro.' : '';
 if (hash.get('access_token')) {
   guardar({ access_token: hash.get('access_token'), refresh_token: hash.get('refresh_token'), expires_in: Number(hash.get('expires_in')) || 3600 });
@@ -272,7 +277,8 @@ async function pintar() {
   $('#v-entrar').classList.toggle('oculto', !(fuera && (vista === 'entrar' || !vista)));
   $('#v-registro').classList.toggle('oculto', !(fuera && vista === 'registro'));
   $('#v-olvide').classList.toggle('oculto', !(fuera && vista === 'olvide'));
-  $('#v-nueva').classList.toggle('oculto', !(sesion && vista === 'nueva'));
+  $('#v-nueva').classList.toggle('oculto', !((sesion || codigoRecuperar) && vista === 'nueva'));
+  if (vista === 'nueva') $('#v-entrar').classList.add('oculto');
   $('#v-dentro').classList.toggle('oculto', !sesion || vista === 'nueva');
   if (!sesion || vista === 'nueva') return;
   try {
@@ -356,16 +362,23 @@ $('#f-nueva').addEventListener('submit', async (e) => {
   if ($('#n-clave').value !== $('#n-clave2').value) return mensaje('#m-nueva', 'Las contraseñas no coinciden.', false);
   b.disabled = true;
   try {
+    if (codigoRecuperar) {
+      try { const d = await supa('/auth/v1/verify', { type: 'recovery', token_hash: codigoRecuperar }); guardar(d); if (d?.user?.email) { sesion.email = d.user.email; localStorage.setItem(GUARDADO, JSON.stringify(sesion)); } }
+      catch { throw new Error('Este enlace ya se usó o ha caducado (dura 1 hora). Pulsa «Pide otro enlace» aquí abajo.'); }
+      history.replaceState(null, '', location.pathname);
+    }
     const t = await token(); if (!t) throw new Error('El enlace ha caducado. Pide otro.');
     const r = await fetch(SUPA + '/auth/v1/user', { method: 'PUT', headers: { apikey: CLAVE, 'Content-Type': 'application/json', Authorization: 'Bearer ' + t }, body: JSON.stringify({ password: $('#n-clave').value }) });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(/different|same/i.test(d?.msg || d?.message || '') ? 'Esa ya es tu contraseña actual: elige otra.' : /short|least/i.test(d?.msg || d?.message || '') ? 'La contraseña es demasiado corta (mínimo 6).' : (d?.msg || d?.message || 'No se pudo guardar.'));
     e.target.reset();
+    codigoRecuperar = '';
     vista = null; await pintar();
     mensaje('#m-gestion', '✅ Contraseña cambiada. Ya puedes entrar en la app con la nueva.', true);
   } catch (err) { mensaje('#m-nueva', traducir(err), false); }
   b.disabled = false;
 });
+$('#a-otro-enlace').addEventListener('click', (e) => { e.preventDefault(); codigoRecuperar = ''; history.replaceState(null, '', location.pathname); vista = sesion ? null : 'olvide'; if (sesion) salir(); vista = 'olvide'; pintar(); });
 $('#a-entrar').addEventListener('click', (e) => { e.preventDefault(); vista = 'entrar'; pintar(); });
 $('#f-registro').addEventListener('submit', async (e) => {
   e.preventDefault();
