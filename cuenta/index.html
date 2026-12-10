@@ -218,6 +218,7 @@ function traducir(e) {
   const t = String(e?.message || e || '');
   if (/invalid login|invalid_credentials|invalid_grant/i.test(t)) return 'Correo o contraseña incorrectos.';
   if (/failed to fetch|network/i.test(t)) return 'No hay conexión. Prueba otra vez.';
+  if (/not confirmed/i.test(t)) return 'Aún no has confirmado tu correo: abre el correo de TikJaleo (mira también en spam) y pulsa «Confirmar mi cuenta».';
   return t || 'Algo ha fallado. Prueba otra vez.';
 }
 
@@ -388,9 +389,15 @@ $('#f-registro').addEventListener('submit', async (e) => {
   try {
     const email = $('#r-email').value.trim();
     const d = await supa('/auth/v1/signup', { email, password: $('#r-clave').value });
-    if (d?.access_token) guardar(d);
-    else guardar(await supa('/auth/v1/token?grant_type=password', { email, password: $('#r-clave').value }));
     localStorage.setItem('tj-web-tuvo-cuenta', '1');
+    if (!d?.access_token && !d?.session) {
+      // con confirmación de correo: hay que pulsar el enlace del correo antes de entrar
+      e.target.reset(); vista = 'entrar'; pintar();
+      $('#email').value = email;
+      mensaje('#m-entrar', '📧 Te hemos enviado un correo a ' + email + '. Ábrelo (mira también en spam), pulsa «Confirmar mi cuenta» y luego entra aquí.', true);
+      b.disabled = false; return;
+    }
+    guardar(d?.access_token ? d : d.session);
     e.target.reset();
     pintar();
   } catch (err) {
