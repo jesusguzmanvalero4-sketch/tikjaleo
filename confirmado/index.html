@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>TikJaleo · Cuenta confirmada</title>
+<title>TikJaleo · Confirmar correo</title>
 <style>
   :root { --rojo:#b3202a; --verde:#1d6b38; --verde-osc:#0f3d20; --papel:#fbf1dc; --tinta:#3a2414; --serif:Georgia,'Times New Roman',serif; }
   * { box-sizing:border-box; }
@@ -28,6 +28,9 @@
   h1 { margin:6px 0 10px; font:italic 900 1.5em var(--serif); color:var(--verde); }
   h1.mal { color:var(--rojo); }
   p { margin:0 0 10px; }
+  .boton { display:inline-block; margin:8px 0 4px; padding:13px 26px; border:0; border-radius:999px; cursor:pointer;
+    background:var(--rojo); color:#fff; font:700 1.05em 'Segoe UI',system-ui,sans-serif; text-decoration:none; }
+  .boton:disabled { opacity:.6; cursor:wait; }
   .pie { margin-top:16px; font-size:.85em; opacity:.65; }
   .oculto { display:none; }
 </style>
@@ -36,31 +39,53 @@
   <main class="tarjeta">
     <div class="logo">Tik<span>Jaleo</span></div>
 
+    <!-- El enlace del correo trae ?confirmar=<código>. El código solo se gasta al pulsar el botón:
+         las vistas previas de los correos abren los enlaces solas y gastaban el enlace antes de tiempo. -->
+    <section id="pedir" class="oculto">
+      <div class="icono">📧</div>
+      <h1>Confirma tu correo</h1>
+      <p>Pulsa el botón para activar tu cuenta de TikJaleo.</p>
+      <button class="boton" id="confirmar">Confirmar mi cuenta</button>
+    </section>
+
     <section id="ok">
       <div class="icono">✅</div>
       <h1>¡Cuenta confirmada!</h1>
-      <p>Ya puedes cerrar esta página.</p>
-      <p>Vuelve a <b>TikJaleo</b> en tu ordenador e <b>inicia sesión</b> con tu email y tu contraseña.</p>
+      <p>Vuelve a <b>TikJaleo</b> en tu ordenador: si la tienes abierta entrará sola; si no, <b>inicia sesión</b> con tu correo y tu contraseña.</p>
+      <p><a class="boton" href="/cuenta/">Ir a mi cuenta</a></p>
     </section>
 
     <section id="mal" class="oculto">
       <div class="icono">⏰</div>
       <h1 class="mal">Este enlace ya no vale</h1>
       <p>Puede que ya lo hayas usado o que haya caducado.</p>
-      <p>Prueba a <b>iniciar sesión</b> en TikJaleo. Si te dice que falta confirmar el email, vuelve a crear la cuenta y te llegará un correo nuevo.</p>
+      <p>Prueba a <b>iniciar sesión</b> en TikJaleo: si ya estaba confirmado, entrarás sin problema. Si te dice que falta confirmar el correo, escríbenos a <b>soporte@tikjaleo.com</b>.</p>
     </section>
 
     <p class="pie">TikJaleo · juegos interactivos para directos</p>
   </main>
 <script>
-  // Supabase deja datos en la URL (#access_token=… o #error=…). No se usan ni se envían a ningún sitio:
-  // solo se mira si hubo error y se borran de la barra de direcciones.
+  var SUPA = 'https://mymjcctdrqljkgxyqpap.supabase.co';
+  var CLAVE = 'sb_publishable_cgJhj6uCn_0-rMxw6ncRiQ_CPSviKYA'; // clave pública (la misma que lleva la app)
+  function ver(id) { ['pedir', 'ok', 'mal'].forEach(function (s) { document.getElementById(s).className = s === id ? '' : 'oculto'; }); }
+
   var datos = new URLSearchParams(location.hash.slice(1) || location.search.slice(1));
-  if (datos.get('error') || datos.get('error_code')) {
-    document.getElementById('ok').className = 'oculto';
-    document.getElementById('mal').className = '';
-  }
+  var codigo = new URLSearchParams(location.search).get('confirmar');
+  if (codigo) ver('pedir');
+  else if (datos.get('error') || datos.get('error_code')) ver('mal');
   if (location.hash || location.search) history.replaceState(null, '', location.pathname);
+
+  document.getElementById('confirmar').addEventListener('click', async function (e) {
+    e.target.disabled = true; e.target.textContent = 'Confirmando…';
+    try {
+      var r = await fetch(SUPA + '/auth/v1/verify', { method: 'POST', headers: { apikey: CLAVE, 'Content-Type': 'application/json' }, body: JSON.stringify({ type: 'email', token_hash: codigo }) });
+      var d = await r.json().catch(function () { return {}; });
+      if (!r.ok) throw new Error(d.msg || d.message || 'error');
+      // la web (/cuenta/) queda con la sesión iniciada
+      if (d.access_token) localStorage.setItem('tikjaleo-web-sesion', JSON.stringify({ access_token: d.access_token, refresh_token: d.refresh_token, expira: Date.now() + (d.expires_in || 3600) * 1000, email: d.user && d.user.email }));
+      ver('ok');
+    } catch (err) { ver('mal'); }
+  });
 </script>
 </body>
 </html>
