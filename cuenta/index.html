@@ -88,7 +88,35 @@
       <div style="margin-top:16px"><button class="pri" type="submit">Entrar</button></div>
       <div class="msj" id="m-entrar"></div>
     </form>
-    <p class="nota cambio">¿Aún no tienes cuenta? <a href="#" id="a-registro">Créala aquí</a></p>
+    <p class="nota cambio"><a href="#" id="a-olvide">¿Has olvidado tu contraseña?</a></p>
+    <p class="nota">¿Aún no tienes cuenta? <a href="#" id="a-registro">Créala aquí</a></p>
+  </section>
+
+  <!-- Olvidé mi contraseña -->
+  <section id="v-olvide" class="caja oculto">
+    <h1>Recuperar contraseña</h1>
+    <p class="nota">Escribe el correo de tu cuenta y te mandamos un enlace para poner una contraseña nueva. Puedes abrirlo en el móvil o en el ordenador.</p>
+    <form id="f-olvide">
+      <label for="o-email">Correo</label>
+      <input id="o-email" type="email" autocomplete="email" required>
+      <div style="margin-top:16px"><button class="pri" type="submit">Enviarme el enlace</button></div>
+      <div class="msj" id="m-olvide"></div>
+    </form>
+    <p class="nota cambio"><a href="#" class="a-volver-entrar">← Volver a iniciar sesión</a></p>
+  </section>
+
+  <!-- Nueva contraseña (al abrir el enlace del correo) -->
+  <section id="v-nueva" class="caja oculto">
+    <h1>Nueva contraseña</h1>
+    <p class="nota">Escribe tu nueva contraseña. Te servirá para la app y para esta web.</p>
+    <form id="f-nueva">
+      <label for="n-clave">Nueva contraseña (mínimo 6 caracteres)</label>
+      <input id="n-clave" type="password" autocomplete="new-password" minlength="6" required>
+      <label for="n-clave2">Repítela</label>
+      <input id="n-clave2" type="password" autocomplete="new-password" minlength="6" required>
+      <div style="margin-top:16px"><button class="pri" type="submit">Guardar contraseña</button></div>
+      <div class="msj" id="m-nueva"></div>
+    </form>
   </section>
 
   <!-- Crear cuenta -->
@@ -227,13 +255,26 @@ if (params.get('plan')) sessionStorage.setItem('tj-plan', params.get('plan'));
 let vista = sesion ? null : 'entrar';
 if (!sesion && params.get('plan') && !localStorage.getItem('tj-web-tuvo-cuenta')) vista = 'registro';
 
+// Enlaces de los correos: traen la sesión tras la # (recuperar contraseña o confirmar correo)
+const hash = new URLSearchParams(location.hash.slice(1));
+const avisoEnlace = hash.get('error_description') ? 'El enlace no es válido o ha caducado. Pide otro.' : '';
+if (hash.get('access_token')) {
+  guardar({ access_token: hash.get('access_token'), refresh_token: hash.get('refresh_token'), expires_in: Number(hash.get('expires_in')) || 3600 });
+  if (hash.get('type') === 'recovery') vista = 'nueva';
+  history.replaceState(null, '', location.pathname + location.search);
+  fetch(SUPA + '/auth/v1/user', { headers: { apikey: CLAVE, Authorization: 'Bearer ' + sesion.access_token } }).then((r) => r.json()).then((u) => { if (u?.email) { sesion.email = u.email; localStorage.setItem(GUARDADO, JSON.stringify(sesion)); } }).catch(() => {});
+} else if (avisoEnlace) { history.replaceState(null, '', location.pathname + location.search); }
+
 const fecha = (iso) => new Date(iso).toLocaleString('es-ES', { dateStyle: 'long', timeStyle: 'short' });
 
 async function pintar() {
-  $('#v-entrar').classList.toggle('oculto', !!sesion || vista === 'registro');
-  $('#v-registro').classList.toggle('oculto', !!sesion || vista !== 'registro');
-  $('#v-dentro').classList.toggle('oculto', !sesion);
-  if (!sesion) return;
+  const fuera = !sesion;
+  $('#v-entrar').classList.toggle('oculto', !(fuera && (vista === 'entrar' || !vista)));
+  $('#v-registro').classList.toggle('oculto', !(fuera && vista === 'registro'));
+  $('#v-olvide').classList.toggle('oculto', !(fuera && vista === 'olvide'));
+  $('#v-nueva').classList.toggle('oculto', !(sesion && vista === 'nueva'));
+  $('#v-dentro').classList.toggle('oculto', !sesion || vista === 'nueva');
+  if (!sesion || vista === 'nueva') return;
   try {
     const a = await rpc('mi_acceso', { cliente: 'web' });
     let txt = `Correo: <b>${esc(sesion.email || '')}</b><br>`;
@@ -298,6 +339,33 @@ $('#b-cancelar').addEventListener('click', (e) => {
 });
 $('#b-reactivar').addEventListener('click', (e) => gestionar('reactivar', e.currentTarget));
 $('#a-registro').addEventListener('click', (e) => { e.preventDefault(); vista = 'registro'; pintar(); });
+$('#a-olvide').addEventListener('click', (e) => { e.preventDefault(); $('#o-email').value = $('#email').value; vista = 'olvide'; pintar(); });
+document.querySelectorAll('.a-volver-entrar').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); vista = 'entrar'; pintar(); }));
+$('#f-olvide').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const b = e.target.querySelector('button'); b.disabled = true; limpiar('#m-olvide');
+  try {
+    await supa('/auth/v1/recover?redirect_to=' + encodeURIComponent('https://tikjaleo.com/cuenta/'), { email: $('#o-email').value.trim() });
+    mensaje('#m-olvide', '¡Enviado! Si ese correo tiene cuenta, en un minuto te llega un enlace (mira también en spam).', true);
+  } catch (err) { mensaje('#m-olvide', /rate|seconds/i.test(err.message) ? 'Espera un minuto antes de pedir otro enlace.' : traducir(err), false); }
+  b.disabled = false;
+});
+$('#f-nueva').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const b = e.target.querySelector('button'); limpiar('#m-nueva');
+  if ($('#n-clave').value !== $('#n-clave2').value) return mensaje('#m-nueva', 'Las contraseñas no coinciden.', false);
+  b.disabled = true;
+  try {
+    const t = await token(); if (!t) throw new Error('El enlace ha caducado. Pide otro.');
+    const r = await fetch(SUPA + '/auth/v1/user', { method: 'PUT', headers: { apikey: CLAVE, 'Content-Type': 'application/json', Authorization: 'Bearer ' + t }, body: JSON.stringify({ password: $('#n-clave').value }) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(/different|same/i.test(d?.msg || d?.message || '') ? 'Esa ya es tu contraseña actual: elige otra.' : /short|least/i.test(d?.msg || d?.message || '') ? 'La contraseña es demasiado corta (mínimo 6).' : (d?.msg || d?.message || 'No se pudo guardar.'));
+    e.target.reset();
+    vista = null; await pintar();
+    mensaje('#m-gestion', '✅ Contraseña cambiada. Ya puedes entrar en la app con la nueva.', true);
+  } catch (err) { mensaje('#m-nueva', traducir(err), false); }
+  b.disabled = false;
+});
 $('#a-entrar').addEventListener('click', (e) => { e.preventDefault(); vista = 'entrar'; pintar(); });
 $('#f-registro').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -397,6 +465,7 @@ $('#lista').addEventListener('click', async (e) => {
 document.querySelectorAll('.mayus').forEach((i) => i.addEventListener('input', () => { const p = i.selectionStart; i.value = i.value.toUpperCase().replace(/\s+/g, ''); i.setSelectionRange(p, p); }));
 
 pintar();
+if (avisoEnlace) mensaje('#m-entrar', avisoEnlace, false);
 </script>
 </body>
 </html>
