@@ -6,7 +6,7 @@
 <title>TikJaleo · Juegos interactivos para tus directos de TikTok</title>
 <meta name="description" content="Juegos para tus directos de TikTok que tu público controla con regalos. Descarga TikJaleo para Windows y monta el jaleo en 5 minutos.">
 <meta property="og:title" content="TikJaleo · Juegos para tus directos de TikTok">
-<meta property="og:description" content="Tu público decora (o destroza) el árbol con sus regalos. Para TikTok LIVE Studio y OBS.">
+<meta property="og:description" content="Tres juegos para tus directos que tu público controla con regalos: Decora el árbol, Batalla de muñecos y La noche del yeti. Para TikTok LIVE Studio y OBS.">
 <meta property="og:image" content="https://tikjaleo.com/img/juego.jpg">
 <link rel="canonical" href="https://tikjaleo.com/">
 <meta property="og:url" content="https://tikjaleo.com/">
@@ -97,7 +97,7 @@
   .paso p{margin:0;color:var(--suave);font-size:.95em}
 
   /* Juego */
-  .juego{display:grid;grid-template-columns:330px 1fr;gap:44px;align-items:center;background:linear-gradient(135deg,rgba(47,154,85,.16),rgba(212,42,53,.12));border:1px solid var(--borde);border-radius:28px;padding:36px}
+  .juego{display:grid;grid-template-columns:400px 1fr;gap:44px;align-items:center;background:linear-gradient(135deg,rgba(47,154,85,.16),rgba(212,42,53,.12));border:1px solid var(--borde);border-radius:28px;padding:36px}
   .juego img,.juego video{width:100%;border-radius:20px;box-shadow:0 20px 50px rgba(0,0,0,.55);display:block}
   .juego h3{font:italic 900 2.1em var(--serif);margin:6px 0 8px}
   .juego p{color:var(--suave)}
@@ -105,7 +105,10 @@
   .regalos div{background:rgba(0,0,0,.25);border-radius:16px;padding:16px 18px}
   .regalos h4{margin:0 0 8px;font-size:1em}
   .regalos ul{margin:0;padding-left:18px;color:var(--suave);font-size:.93em}
-  .ayuda h4{color:#6fdc94}.sabo h4{color:#ff7b84}
+  .ayuda h4{color:#6fdc94}.sabo h4{color:#ff7b84}.rojo-eq h4{color:#ff7b84}.azul-eq h4{color:#7fb4ff}
+  .juego + .juego{margin-top:28px}
+  .juego.alt{background:linear-gradient(135deg,rgba(212,42,53,.14),rgba(60,110,230,.14))}
+  .juego img{aspect-ratio:auto;object-fit:cover}
   .pronto{margin-top:22px;text-align:center;color:var(--suave);font-size:.95em}
   .pronto b{color:var(--oro)}
 
@@ -156,7 +159,7 @@
     .burbuja{display:none}
     .pasos,.funciones{grid-template-columns:1fr}
     .juego{grid-template-columns:1fr;padding:24px}
-    .juego img,.juego video{max-width:300px;margin:0 auto}
+    .juego video{max-width:300px;margin:0 auto} .juego img{width:100%}
     .regalos{grid-template-columns:1fr}
     .precios{grid-template-columns:1fr}
   }
@@ -170,7 +173,7 @@
 </head>
 <body id="inicio">
 
-<div class="aviso">🎄 <b>Nuevo:</b> «Decora el árbol», el juego de Navidad para tus directos de TikTok</div>
+<div class="aviso">❄️ <b>Nuevo:</b> «La noche del yeti» y «Batalla de muñecos» se unen a «Decora el árbol»</div>
 
 <header>
   <div class="ancho barra">
@@ -190,8 +193,8 @@
   <div class="portada">
     <div>
       <span class="chapa">⚡ Juegos interactivos para TikTok LIVE</span>
-      <h1>Tu público decora <em>(o destroza)</em> tu árbol en directo</h1>
-      <p class="sub">Cada regalo que te mandan hace algo en el juego: unos te ayudan, otros lo sabotean. Más jaleo, más regalos y un directo que nadie quiere perderse.</p>
+      <h1>Tu público <em>manda</em> en tu directo</h1>
+      <p class="sub">Juegos en 3D para TikTok LIVE donde cada regalo hace algo: unos te ayudan, otros te sabotean. Decora el árbol, gana la batalla de muñecos o derriba al yeti. Más jaleo, más regalos y un directo que nadie quiere perderse.</p>
       <div class="acciones">
         <a class="boton rojo descargar" href="#">⬇ Descargar para Windows</a>
         <a class="boton linea" href="#precios">Ver precios</a>
@@ -209,7 +212,7 @@
         <video src="img/juego.mp4" poster="img/juego.jpg" autoplay muted loop playsinline preload="metadata"></video>
       </div>
       <div class="burbuja b1">🌹 Laura: +1 bola</div>
-      <div class="burbuja b2">🍩 Dani soltó el gato 🐈</div>
+      <div class="burbuja b2">❄️ Dani curó al yeti 👹</div>
     </div>
   </div>
 
@@ -237,7 +240,7 @@
     <div class="titulo">
       <span class="chapa">Juegos</span>
       <h2>Los regalos mandan</h2>
-      <p>Tú eliges qué hace cada regalo y cuánto. Estas son las reglas que vienen de serie.</p>
+      <p>Tres juegos incluidos en tu suscripción. Tú eliges qué hace cada regalo y cuánto.</p>
     </div>
     <div class="juego">
       <video src="img/juego.mp4" poster="img/juego.jpg" autoplay muted loop playsinline preload="none" aria-label="Vídeo del juego Decora el árbol: el público cuelga bolas, llega un apagón y un gato tira las bolas"></video>
@@ -246,8 +249,34 @@
         <h3>Decora el árbol</h3>
         <p>Paséate por el salón y cuelga bolas en el árbol mientras tu público te ayuda… o te lo pone muy difícil. Cuando el árbol está completo empieza la cuenta atrás: si nadie lo sabotea, ¡victoria y +1 win!</p>
         <div class="regalos">
-          <div class="ayuda"><h4>💚 Regalos que ayudan</h4><ul><li>🌹 Rosa: +1 bola</li><li>🍿 Palomitas: +5 bolas</li><li>✨ +3 luces de colores</li><li>🫶 Encoge el árbol</li></ul></div>
-          <div class="sabo"><h4>💥 Regalos que sabotean</h4><ul><li>💡 Apagón: se va la luz</li><li>🐈 Un gato tira 40 bolas</li><li>🌲 El árbol crece y faltan más</li><li>💣 Tiran el árbol al suelo</li></ul></div>
+          <div class="ayuda"><h4>💚 Regalos que ayudan</h4><ul><li>Cuelgan bolas y luces</li><li>Encogen el árbol</li><li>Papá Noel lo llena de adornos</li></ul></div>
+          <div class="sabo"><h4>💥 Regalos que sabotean</h4><ul><li>Apagón: se va la luz</li><li>Un gato o un ladrón se llevan las bolas</li><li>El árbol crece… o acaba en el suelo</li></ul></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="juego alt">
+      <img src="img/batalla.jpg" alt="Batalla de muñecos: muñeco de nieve rojo contra muñeco azul en un bosque nevado de noche" loading="lazy">
+      <div>
+        <span class="chapa">⛄ Por equipos</span>
+        <h3>Batalla de muñecos</h3>
+        <p>Equipo rojo contra equipo azul. Cada regalo es de un equipo: lanza bolas de nieve al rival, repara su muñeco o suelta una avalancha. El muñeco que se derrumba pierde y el otro equipo suma un punto.</p>
+        <div class="regalos">
+          <div class="rojo-eq"><h4>🔴 Equipo rojo</h4><ul><li>Bolas de nieve al muñeco azul</li><li>Reparar y escudo de hielo</li><li>Avalancha</li></ul></div>
+          <div class="azul-eq"><h4>🔵 Equipo azul</h4><ul><li>Bolas de nieve al muñeco rojo</li><li>Reparar y escudo de hielo</li><li>Avalancha</li></ul></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="juego">
+      <img src="img/yeti.jpg" alt="La noche del yeti: un yeti gigante con gorro de Papá Noel y luces de colores en un bosque nevado con aurora boreal" loading="lazy">
+      <div>
+        <span class="chapa">👹 Acción</span>
+        <h3>La noche del yeti</h3>
+        <p>Un yeti gigante arrasa las cabañas del bosque. Tú le tiras bolas de nieve en primera persona para derribarlo. Cuando cae tiene 30 segundos de agonía: si nadie lo cura, +1 win y sale otro más fuerte. Si destroza todas las cabañas, gana él.</p>
+        <div class="regalos">
+          <div class="ayuda"><h4>💚 Héroes</h4><ul><li>Lanzan bolas por ti</li><li>Bolas gigantes</li><li>Avalanchas</li></ul></div>
+          <div class="sabo"><h4>💥 Villanos</h4><ul><li>Curan al yeti</li><li>Le ponen armadura</li><li>Lo levantan furioso</li></ul></div>
         </div>
       </div>
     </div>
@@ -301,8 +330,9 @@
     <div class="faq">
       <details><summary>¿Qué necesito para usar TikJaleo?</summary><p>Un ordenador con Windows 10 u 11 y poder hacer directos en TikTok con TikTok LIVE Studio u OBS.</p></details>
       <details><summary>Windows dice «Windows protegió tu PC». ¿Es normal?</summary><p>Sí. Sale con los programas nuevos. Pulsa <b>Más información</b> y luego <b>Ejecutar de todas formas</b>.</p></details>
-      <details><summary>¿Cómo pongo el juego en mi directo?</summary><p>En la app pulsa <b>Jugar</b>. Después, en TikTok LIVE Studio o en OBS, añade una fuente de <b>Captura de ventana</b> y elige «Decora el árbol». La ventana ya es vertical, perfecta para TikTok.</p></details>
+      <details><summary>¿Cómo pongo el juego en mi directo?</summary><p>En la app pulsa <b>Jugar</b>. Después, en TikTok LIVE Studio o en OBS, añade una fuente de <b>Captura de ventana</b> y elige la ventana del juego. La ventana ya es vertical, perfecta para TikTok.</p></details>
       <details><summary>¿Cómo se suscribe uno?</summary><p>Pulsa <b>Suscribirme</b> aquí en la web (también desde el móvil) o dentro de la app. Creas tu cuenta con tu email, pagas en una página segura de Stripe (tarjeta, Apple Pay o Google Pay) y la app se desbloquea sola en unos segundos.</p></details>
+      <details><summary>¿Qué juegos tiene?</summary><p>Ahora mismo tres: <b>Decora el árbol</b>, <b>Batalla de muñecos</b> y <b>La noche del yeti</b>. Todos van incluidos y los que vayan saliendo llegan solos.</p></details>
       <details><summary>¿Hay permanencia?</summary><p>No. Puedes cancelar cuando quieras desde el enlace que viene en los correos de pago que te envía Stripe.</p></details>
       <details><summary>¿Los juegos nuevos se pagan aparte?</summary><p>No. Todos los juegos que vayan saliendo están incluidos en tu suscripción y llegan solos con las actualizaciones.</p></details>
     </div>
