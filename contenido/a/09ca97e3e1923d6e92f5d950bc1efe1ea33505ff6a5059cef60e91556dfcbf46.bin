@@ -1,0 +1,1811 @@
+// =====================================================================
+//  BATALLA DE MUÑECOS DE NIEVE — juego para TikTok LIVE
+//  Dos equipos (rojo y azul). Los regalos de cada equipo lanzan bolas de nieve,
+//  reparan su muñeco, ponen escudo o sueltan una avalancha. El muñeco que se
+//  derrumba pierde la ronda y el equipo contrario suma un punto.
+// =====================================================================
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { Sonidos } from '/juego/sonidos.js'; import { crearEditorOverlays } from '/juego/mover.js';
+
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => [...document.querySelectorAll(s)];
+const rand = (a, b) => a + Math.random() * (b - a);
+const elegir = (arr) => arr[Math.floor(Math.random() * arr.length)];
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const EQUIPOS = ['rojo', 'azul'];
+const otro = (e) => (e === 'rojo' ? 'azul' : 'rojo');
+const COLOR = { rojo: new THREE.Color(0xc8161f), azul: new THREE.Color(0x1f5fd0) };
+const NOMBRE = { rojo: 'ROJO', azul: 'AZUL' };
+
+// ---------------------------------------------------------------------
+//  Configuración (se edita en la app: Configurar · Batalla de muñecos)
+// ---------------------------------------------------------------------
+const POR_DEFECTO = {
+  vida: 100,
+  dano_bola: 2,
+  reinicio_segundos: 9,
+  marcador: { rojo: 0, azul: 0 },
+  cuenta_atras: 20,
+  regalos: {
+    'Rose':          { equipo: 'rojo', accion: 'bola', cantidad: 1, nombre: 'Rosa', emoji: '🌹', valor: 1, img: 'rose' },
+    'TikTok':        { equipo: 'azul', accion: 'bola', cantidad: 1, nombre: 'TikTok', emoji: '🎵', valor: 1, img: 'tiktok' },
+    'Finger Heart':  { equipo: 'rojo', accion: 'bola', cantidad: 5, nombre: 'Corazón', emoji: '🫰', valor: 5, img: 'finger-heart' },
+    'Ice cream':     { equipo: 'azul', accion: 'bola', cantidad: 5, nombre: 'Helado grande', emoji: '🍦', valor: 5, img: 'ice-cream' },
+    'Rosa':          { equipo: 'rojo', accion: 'reparar', cantidad: 10, nombre: 'Ramo de rosas', emoji: '💐', valor: 10, img: 'rosa' },
+    'Hi bear':       { equipo: 'azul', accion: 'reparar', cantidad: 10, nombre: 'Osito hola', emoji: '🧸', valor: 10, img: 'hi-bear' },
+    'Love You':      { equipo: 'rojo', accion: 'reparar', cantidad: 40, nombre: 'Te quiero', emoji: '💕', valor: 199, img: 'love-you' },
+    'Sunglasses':    { equipo: 'azul', accion: 'reparar', cantidad: 40, nombre: 'Gafas de sol', emoji: '🕶️', valor: 199, img: 'sunglasses' },
+    'Doughnut':      { equipo: 'rojo', accion: 'bolazo', cantidad: 15, nombre: 'Donut', emoji: '🍩', valor: 30, img: 'doughnut' },
+    'Capybara':      { equipo: 'azul', accion: 'bolazo', cantidad: 15, nombre: 'Capibara', emoji: '🦫', valor: 30, img: 'capybara' },
+    'Hand Hearts':   { equipo: 'rojo', accion: 'escudo', cantidad: 10, nombre: 'Manos corazón', emoji: '🫶', valor: 100, img: 'hand-hearts' },
+    'Confetti':      { equipo: 'azul', accion: 'escudo', cantidad: 10, nombre: 'Confeti', emoji: '🎊', valor: 100, img: 'confetti' },
+    'Galaxy':        { equipo: 'rojo', accion: 'avalancha', cantidad: 50, nombre: 'Galaxia', emoji: '🌌', valor: 1000, img: 'galaxy' },
+    'Disco ball':    { equipo: 'azul', accion: 'avalancha', cantidad: 50, nombre: 'Bola de discoteca', emoji: '🪩', valor: 1000, img: 'disco-ball' },
+  },
+};
+const ACCIONES = {
+  bola:      { texto: (u, n) => `${u} lanzó ${n === 1 ? 'una bola' : n + ' bolas'}`, efecto: (c) => c === 1 ? 'Lanza 1 bola' : `Lanza ${c} bolas` },
+  reparar:   { texto: (u, n) => `${u} reparó su muñeco (+${n})`, efecto: (c) => `Repara +${c}` },
+  bolazo:    { texto: (u) => `¡BOLAZO GIGANTE DE ${u}!`, efecto: (c) => `Bola gigante −${c}` },
+  escudo:    { texto: (u, n) => `🛡️ ${u} puso un escudo de hielo (${n} s)`, efecto: (c) => `Escudo ${c} s` },
+  avalancha: { texto: (u) => `¡AVALANCHA DE ${u}!`, efecto: (c) => `Avalancha −${c}` },
+  win_mas:   { texto: (u, n) => `🏆 ${u} sumó ${n === 1 ? 'una win' : n + ' wins'}`, efecto: (c) => c === 1 ? '+1 win' : `+${c} wins` },
+  win_menos: { texto: (u, n) => `💔 ${u} quitó ${n === 1 ? 'una win' : n + ' wins'}`, efecto: (c) => c === 1 ? '−1 win' : `−${c} wins` },
+};
+let CFG = { calidad: 'auto', sonido: { volumen: 0.7 }, batalla: structuredClone(POR_DEFECTO) };
+const B = () => CFG.batalla;
+function aplicarConfig(c) {
+  const b = c.batalla || {};
+  const antes = CFG?.batalla?.marcador;
+  CFG = { ...c, batalla: { ...POR_DEFECTO, ...b, marcador: { ...POR_DEFECTO.marcador, ...(b.marcador || {}) }, regalos: b.regalos || POR_DEFECTO.regalos } };
+  sonidos.configurar(CFG);
+  pintarMarcador(antes && EQUIPOS.find((e) => (CFG.batalla.marcador[e] || 0) > (antes[e] || 0)));
+  pintarLeyenda(); editorOverlays?.aplicar(c.overlays?.batalla);
+  aplicarCalidad();
+  if ($('#m-hud')) { aplicarVisibles(); if (!$('#menu').classList.contains('oculto')) pintarMenu(); }
+}
+
+// ---------------------------------------------------------------------
+//  Sonidos (generados por código)
+// ---------------------------------------------------------------------
+class SonidosBatalla extends Sonidos {
+  lanzar() { this.ruido(0.22, { vol: 0.12, filtro: 'bandpass', freq: 700, hasta: 2600, q: 1.2 }); }
+  impacto(f = 1) {
+    this.ruido(0.16 + f * 0.1, { vol: 0.35 + f * 0.25, filtro: 'lowpass', freq: 1400, hasta: 180 });
+    this.tono(140, 0.14, { vol: 0.25 * f, hasta: 55 });
+  }
+  bolazo() {
+    this.ruido(0.7, { vol: 0.9, filtro: 'lowpass', freq: 900, hasta: 60 });
+    this.tono(80, 0.6, { vol: 0.6, hasta: 30 });
+  }
+  hielo() {
+    for (let i = 0; i < 5; i++) this.tono(1800 + Math.random() * 2200, 0.12, { tipo: 'triangle', vol: 0.06, cuando: i * 0.03 });
+    this.ruido(0.15, { vol: 0.15, filtro: 'highpass', freq: 3000 });
+  }
+  escudo() {
+    this.tono(600, 0.5, { tipo: 'triangle', vol: 0.12, hasta: 1500 });
+    this.tono(900, 0.6, { tipo: 'sine', vol: 0.08, cuando: 0.05, hasta: 2200 });
+  }
+  reparar() {
+    this.ruido(0.35, { vol: 0.08, filtro: 'highpass', freq: 2500 });
+    [660, 880, 1175].forEach((f, i) => this.tono(f, 0.2, { tipo: 'sine', vol: 0.1, cuando: i * 0.08 }));
+  }
+  caePieza() { this.tono(320, 0.12, { tipo: 'triangle', vol: 0.12, hasta: 160 }); }
+  derrumbe() {
+    this.ruido(1.6, { vol: 0.9, filtro: 'lowpass', freq: 700, hasta: 50 });
+    this.tono(60, 1.2, { vol: 0.5, hasta: 28 });
+    for (let i = 0; i < 4; i++) this.ruido(0.3, { vol: 0.4, filtro: 'lowpass', freq: 500, hasta: 90, cuando: 0.35 + i * 0.28 });
+  }
+  avalancha() { this.ruido(2.2, { vol: 0.7, filtro: 'lowpass', freq: 300, hasta: 900 }); }
+  // cuenta atrás: tic normal y, en los últimos 5, un golpe grave tipo latido
+  tic(final) {
+    if (final) { this.tono(110, 0.28, { vol: 0.5, hasta: 55 }); this.tono(90, 0.22, { vol: 0.35, hasta: 45, cuando: 0.22 }); this.tono(1320, 0.08, { tipo: 'square', vol: 0.05 }); }
+    else this.tono(1050, 0.06, { tipo: 'square', vol: 0.045 });
+  }
+  alarma() { [880, 660, 880, 660].forEach((f, i) => this.tono(f, 0.14, { tipo: 'square', vol: 0.06, cuando: i * 0.16 })); }
+  salvado() { [523, 784, 1046, 1568].forEach((f, i) => this.tono(f, 0.22, { tipo: 'triangle', vol: 0.1, cuando: i * 0.07 })); }
+  punto() { [523, 659, 784, 1046].forEach((f, i) => this.tono(f, 0.25, { tipo: 'square', vol: 0.06, cuando: i * 0.09 })); }
+}
+const sonidos = new SonidosBatalla();
+
+// ---------------------------------------------------------------------
+//  Escena
+// ---------------------------------------------------------------------
+const canvas = $('#escena');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.82;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+const scene = new THREE.Scene();
+{
+  const cv = document.createElement('canvas'); cv.width = 4; cv.height = 512;
+  const g = cv.getContext('2d'); const gr = g.createLinearGradient(0, 0, 0, 512);
+  gr.addColorStop(0, '#050a17'); gr.addColorStop(0.5, '#13213d'); gr.addColorStop(1, '#2c3d60');
+  g.fillStyle = gr; g.fillRect(0, 0, 4, 512);
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace;
+  scene.background = t;
+}
+scene.fog = new THREE.Fog(0x1d2b4a, 9, 30);
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.32;
+
+const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 80);
+const sol = new THREE.DirectionalLight(0xffd6a8, 2.3);
+sol.position.set(2.5, 4.5, 5);
+sol.castShadow = true;
+Object.assign(sol.shadow.camera, { left: -3.2, right: 3.2, top: 3.2, bottom: -1.2, near: 1, far: 16 });
+sol.shadow.bias = -0.0003; sol.shadow.normalBias = 0.02; sol.shadow.radius = 5;
+scene.add(sol);
+const luna = new THREE.DirectionalLight(0xa9c8ff, 3.0);
+luna.position.set(-1.5, 3, -5);
+scene.add(luna);
+scene.add(new THREE.HemisphereLight(0x7f9fe8, 0xb8c4d8, 0.35));
+
+// ---------- ruido para el terreno ----------
+function hash3(x, y, z) {
+  let h = (x * 374761393 + y * 668265263 + z * 2147483647) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+}
+function ruido(x, y, z) {
+  const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z);
+  const xf = x - xi, yf = y - yi, zf = z - zi;
+  const s = (t) => t * t * (3 - 2 * t);
+  const u = s(xf), v = s(yf), w = s(zf);
+  const l = (a, b, t) => a + (b - a) * t;
+  const c = (dx, dy, dz) => hash3(xi + dx, yi + dy, zi + dz);
+  return l(l(l(c(0, 0, 0), c(1, 0, 0), u), l(c(0, 1, 0), c(1, 1, 0), u), v),
+           l(l(c(0, 0, 1), c(1, 0, 1), u), l(c(0, 1, 1), c(1, 1, 1), u), v), w) * 2 - 1;
+}
+const fbm = (x, y, z, oct = 4) => { let a = 0, f = 1, amp = 0.5; for (let i = 0; i < oct; i++) { a += amp * ruido(x * f, y * f, z * f); f *= 2.03; amp *= 0.5; } return a; };
+
+// ---------- materiales ----------
+function nieveBrillante(mat) {
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vMundo;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvMundo = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying vec3 vMundo;
+        float hs(vec3 p){ p = fract(p * 0.3183099 + vec3(0.71, 0.113, 0.419)); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }`)
+      .replace('#include <dithering_fragment>', `#include <dithering_fragment>
+        float semilla = hs(floor(vMundo * 240.0));
+        vec3 vista = normalize(cameraPosition - vMundo);
+        float destello = step(0.985, semilla) * pow(max(0.0, sin(dot(vista, vec3(semilla * 40.0, semilla * 23.0, semilla * 57.0)) * 3.0)), 24.0);
+        gl_FragColor.rgb += vec3(0.9, 0.95, 1.0) * destello * 1.4;`);
+  };
+  return mat;
+}
+const matNieve = nieveBrillante(new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.68, sheen: 0.3, sheenRoughness: 0.55, sheenColor: new THREE.Color(0xcfe2ff), clearcoat: 0.18, clearcoatRoughness: 0.35, specularIntensity: 0.6 }));
+const matSuelo = nieveBrillante(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 }));
+const matCarbon = new THREE.MeshPhysicalMaterial({ color: 0x080707, roughness: 0.55, clearcoat: 0.6, clearcoatRoughness: 0.25, envMapIntensity: 0.4 });
+const matZanahoria = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.48, clearcoat: 0.35, clearcoatRoughness: 0.45, sheen: 0.3, sheenColor: new THREE.Color(0xffb070) });
+const matCorteza = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 });
+const matTela = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 });
+
+// ---------- suelo, pinos, cielo ----------
+{
+  const geo = new THREE.PlaneGeometry(40, 40, 200, 200);
+  geo.rotateX(-Math.PI / 2);
+  const p = geo.attributes.position, cols = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), z = p.getZ(i);
+    const lejos = Math.min(1, Math.max(0, (Math.hypot(x, z * 1.4) - 3) / 6));
+    p.setY(i, fbm(x * 0.35, 0, z * 0.35, 4) * 0.5 * lejos + fbm(x * 4, 1, z * 4, 2) * 0.015 - 0.01);
+    const k = 0.93 + fbm(x * 1.2, 5, z * 1.2, 2) * 0.06;
+    cols[i * 3] = 0.9 * k; cols[i * 3 + 1] = 0.935 * k; cols[i * 3 + 2] = 0.985 * k;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+  geo.computeVertexNormals();
+  const suelo = new THREE.Mesh(geo, matSuelo);
+  suelo.receiveShadow = true;
+  scene.add(suelo);
+
+  // pinos nevados al fondo (ramas de agujas con nieve encima de cada rama)
+  construirBosque();
+  // estrellas (la luna se crea al arrancar)
+
+  const N = 500, pe = new Float32Array(N * 3);
+  for (let i = 0; i < N; i++) {
+    const a = rand(-1.3, 1.3), el = rand(0.12, 1.2);
+    pe[i * 3] = Math.sin(a) * 40; pe[i * 3 + 1] = Math.sin(el) * 30; pe[i * 3 + 2] = -Math.cos(a) * 40;
+  }
+  const ge = new THREE.BufferGeometry(); ge.setAttribute('position', new THREE.BufferAttribute(pe, 3));
+  scene.add(new THREE.Points(ge, new THREE.PointsMaterial({ size: 0.09, color: 0xdfe8ff, fog: false, transparent: true, opacity: 0.85 })));
+}
+
+// copos de nieve cayendo
+const texCopo = (() => {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 64;
+  const g = cv.getContext('2d'); const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.35, 'rgba(255,255,255,.6)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(cv);
+})();
+const copos = (() => {
+  const N = 900, p = new Float32Array(N * 3), v = new Float32Array(N);
+  for (let i = 0; i < N; i++) { p[i * 3] = rand(-7, 7); p[i * 3 + 1] = rand(0, 7); p[i * 3 + 2] = rand(-6, 5); v[i] = rand(0.35, 0.8); }
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(p, 3));
+  const pts = new THREE.Points(geo, new THREE.PointsMaterial({ size: 0.045, map: texCopo, transparent: true, depthWrite: false, opacity: 0.85 }));
+  pts.userData.vel = v;
+  scene.add(pts);
+  return pts;
+})();
+function moverCopos(dt) {
+  const p = copos.geometry.attributes.position, v = copos.userData.vel;
+  for (let i = 0; i < v.length; i++) {
+    let y = p.getY(i) - v[i] * dt;
+    const x = p.getX(i) + Math.sin(reloj * 0.7 + i) * 0.12 * dt;
+    if (y < 0) y += 7;
+    p.setXY(i, x, y);
+  }
+  p.needsUpdate = true;
+}
+
+// ---------- luna llena realista: mares, cráteres con rayos, borde más oscuro, halo y nubes que pasan ----------
+const nubesCielo = [];
+function crearLuna() {
+  const T = 512, cv = document.createElement('canvas'); cv.width = cv.height = T;
+  const g = cv.getContext('2d'), img = g.createImageData(T, T), d = img.data;
+  // cráteres repartidos por la cara visible (algunos grandes con rayos brillantes)
+  const crateres = [];
+  for (let i = 0; i < 110; i++) {
+    const u = hash3(i, 1, 7) * 2 - 1, v = hash3(i, 2, 7) * 2 - 1;
+    if (u * u + v * v > 0.96) continue;
+    const w = Math.sqrt(1 - u * u - v * v);
+    const r = 0.012 + Math.pow(hash3(i, 3, 7), 3.2) * 0.09;
+    crateres.push({ x: u, y: v, z: w, r, rayos: i % 37 === 3 || i === 11 });
+  }
+  crateres.push({ x: -0.12, y: -0.62, z: Math.sqrt(1 - 0.0144 - 0.3844), r: 0.045, rayos: true }); // el grande de abajo, con rayos
+  for (let py = 0; py < T; py++) for (let px = 0; px < T; px++) {
+    const u = (px + 0.5) / T * 2 - 1, v = -((py + 0.5) / T * 2 - 1);
+    const r2 = u * u + v * v, o = (py * T + px) * 4;
+    const rr = Math.sqrt(r2) * 1.04;
+    if (rr > 1) { d[o + 3] = 0; continue; }
+    const z = Math.sqrt(Math.max(0, 1 - rr * rr));
+    const x3 = u * 1.04, y3 = v * 1.04;
+    // mares oscuros (manchas grandes y suaves)
+    const m = fbm(x3 * 1.5 + 3.1, y3 * 1.5 - 1.7, z * 1.5, 4);
+    const mar = Math.min(1, Math.max(0, (m - 0.02) / 0.22));
+    let k = 1 - mar * 0.36 + fbm(x3 * 9, y3 * 9, z * 9, 3) * 0.07 + fbm(x3 * 40, y3 * 40, z * 40, 2) * 0.03;
+    // cráteres: fondo oscuro, borde brillante y, en algunos, rayos
+    for (const c of crateres) {
+      const dx = x3 - c.x, dy = y3 - c.y, dz = z - c.z;
+      const dist = Math.sqrt(dx * dx + dy * dy + dz * dz) / c.r;
+      if (c.rayos && dist < 9) {
+        const ang = Math.atan2(dy, dx);
+        k += 0.16 * Math.pow(Math.abs(Math.sin(ang * 6.5 + c.r * 90)), 18) * Math.max(0, 1 - dist / 9) * (dist > 1 ? 1 : 0);
+        if (dist < 2.4) k += 0.1 * (1 - dist / 2.4);
+      }
+      if (dist > 1.25) continue;
+      if (dist < 0.85) k -= 0.13 * (1 - dist / 0.85) + 0.05; // hondo
+      else k += 0.12 * (1 - Math.abs(dist - 1.02) / 0.23);    // borde
+      k += (dx + dy) / c.r * -0.04 * (dist < 1 ? 1 : 0);       // luz de lado: un lado del hoyo más oscuro
+    }
+    // el borde del disco se oscurece un poco
+    k *= 0.62 + 0.38 * Math.pow(z, 0.45);
+    const tinte = mar * 0.06;
+    d[o] = Math.min(255, 255 * k * (0.97 - tinte));
+    d[o + 1] = Math.min(255, 255 * k * (0.955 - tinte * 0.6));
+    d[o + 2] = Math.min(255, 255 * k * (0.9 + tinte * 0.3));
+    d[o + 3] = 255 * Math.min(1, (1 - rr) * T * 0.5);
+  }
+  g.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+  const pos = new THREE.Vector3(3.4, 8.6, -22);
+  // halo de luz alrededor (y el anillo tenue de las noches de hielo)
+  const ch = document.createElement('canvas'); ch.width = ch.height = 256;
+  const gh = ch.getContext('2d');
+  let gr = gh.createRadialGradient(128, 128, 0, 128, 128, 128);
+  gr.addColorStop(0, 'rgba(225,235,255,.85)'); gr.addColorStop(0.16, 'rgba(200,218,255,.55)'); gr.addColorStop(0.35, 'rgba(140,170,240,.16)'); gr.addColorStop(1, 'rgba(90,120,220,0)');
+  gh.fillStyle = gr; gh.fillRect(0, 0, 256, 256);
+  gr = gh.createRadialGradient(128, 128, 88, 128, 128, 104);
+  gr.addColorStop(0, 'rgba(200,215,255,0)'); gr.addColorStop(0.5, 'rgba(210,225,255,.09)'); gr.addColorStop(1, 'rgba(200,215,255,0)');
+  gh.fillStyle = gr; gh.fillRect(0, 0, 256, 256);
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(ch), fog: false, depthWrite: false, transparent: true, blending: THREE.AdditiveBlending }));
+  halo.position.copy(pos).add(new THREE.Vector3(0, 0, -0.5)); halo.scale.setScalar(13);
+  scene.add(halo);
+  const luna = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, fog: false, depthWrite: false, transparent: true, toneMapped: false }));
+  luna.material.color.setScalar(1.05);
+  luna.position.copy(pos); luna.scale.setScalar(2.5);
+  scene.add(luna);
+  // nubes finas que cruzan por delante de la luna
+  for (let i = 0; i < 4; i++) {
+    const n = new THREE.Sprite(new THREE.SpriteMaterial({ map: texNube, color: 0x8ea3cc, fog: false, depthWrite: false, transparent: true, opacity: 0.32 + i * 0.05 }));
+    n.scale.set(9 + i * 2, 2.2 + i * 0.4, 1);
+    n.position.set(pos.x - 14 + i * 7.5, pos.y - 1 + (i % 2) * 1.6 - i * 0.3, pos.z + 1 + i * 0.2);
+    n.userData.vel = 0.12 + i * 0.04;
+    scene.add(n);
+    nubesCielo.push(n);
+  }
+}
+function moverNubesCielo(dt) {
+  for (const n of nubesCielo) { n.position.x += n.userData.vel * dt; if (n.position.x > 16) n.position.x = -12; }
+}
+
+// ---------- pinos de calidad ----------// Textura de una rama: tallo central y cientos de agujas, con nieve en el borde de arriba
+function texturaRama() {
+  const W = 512, H = 256, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const g = cv.getContext('2d');
+  g.lineCap = 'round';
+  const verdes = ['#173826', '#1d4430', '#24513a', '#2c5e42', '#13301f', '#335f45'];
+  // ramitas secundarias
+  const ramitas = [];
+  for (let i = 0; i < 9; i++) { const x0 = 30 + i * 52; ramitas.push([x0, H / 2, x0 + 60 + Math.random() * 30, H / 2 + (i % 2 ? -1 : 1) * (40 + Math.random() * 40)]); }
+  const tallo = [[8, H / 2, W - 6, H / 2], ...ramitas];
+  for (const [x0, y0, x1, y1] of tallo) { g.strokeStyle = '#3b2a1c'; g.lineWidth = x0 === 8 ? 5 : 2.5; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); }
+  // agujas a lo largo de cada tallo
+  for (const [x0, y0, x1, y1] of tallo) {
+    const n = Math.hypot(x1 - x0, y1 - y0) / 2.2;
+    for (let k = 0; k < n; k++) {
+      const t = k / n, x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t;
+      const ang = Math.atan2(y1 - y0, x1 - x0);
+      const largo = (x0 === 8 ? 34 : 22) * (1 - t * 0.55) * (0.7 + Math.random() * 0.5);
+      for (const s of [-1, 1]) {
+        const a = ang + s * (0.75 + Math.random() * 0.35);
+        g.strokeStyle = verdes[Math.floor(Math.random() * verdes.length)];
+        g.lineWidth = 1.6 + Math.random();
+        g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * largo, y + Math.sin(a) * largo); g.stroke();
+      }
+    }
+  }
+  // nieve posada sobre las agujas de arriba
+  for (let i = 0; i < 260; i++) {
+    const x = 20 + Math.random() * (W - 60), y = H / 2 - 10 - Math.random() * 70 * (1 - x / W * 0.6);
+    const r = 3 + Math.random() * 9 * (1 - x / W * 0.7);
+    const gr = g.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, 'rgba(244,248,255,.95)'); gr.addColorStop(1, 'rgba(244,248,255,0)');
+    g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+  }
+  const tx = new THREE.CanvasTexture(cv);
+  tx.colorSpace = THREE.SRGBColorSpace;
+  tx.anisotropy = 8;
+  return tx;
+}
+function geoPino(semilla) {
+  const R = (a, b) => a + hash3(semilla, partes.length, a * 100) * (b - a);
+  const partes = [], nieves = [], troncos = [];
+  const alto = 1, radio = 0.36;
+  // tronco con corteza
+  const tr = new THREE.CylinderGeometry(0.01, 0.035, alto * 0.8, 8, 6);
+  tr.translate(0, alto * 0.4, 0);
+  troncos.push(tr);
+  // núcleo oscuro (para que no se vea a través)
+  const nucleo = new THREE.ConeGeometry(radio * 0.42, alto * 0.86, 10, 1, true);
+  nucleo.translate(0, alto * 0.52, 0);
+  const cn = new Float32Array(nucleo.attributes.position.count * 3).fill(0.05);
+  nucleo.setAttribute('color', new THREE.BufferAttribute(cn, 3));
+  // uv dentro de la zona oscura de la textura (tallo)
+  const uvN = nucleo.attributes.uv; for (let i = 0; i < uvN.count; i++) uvN.setXY(i, 0.02, 0.5);
+  partes.push(nucleo);
+  // pisos de ramas, de abajo arriba
+  const pisos = 17;
+  for (let p = 0; p < pisos; p++) {
+    const t = p / (pisos - 1);
+    const y = alto * (0.12 + t * 0.82);
+    const largo = radio * Math.pow(1 - t, 0.95) * 1.05 + 0.035;
+    const n = Math.round(5 + 5 * (1 - t));
+    for (let k = 0; k < n; k++) {
+      const giro = (k / n) * Math.PI * 2 + p * 0.9 + R(0, 0.5);
+      const caida = R(0.18, 0.42);
+      for (const inclina of [0.55, -0.35]) {
+        const card = new THREE.PlaneGeometry(largo, largo * 0.55, 6, 2);
+        card.translate(largo / 2, 0, 0);
+        const pa = card.attributes.position;
+        for (let i = 0; i < pa.count; i++) {
+          const x = pa.getX(i), u = x / largo;
+          // la rama cuelga hacia abajo y se curva un poco
+          pa.setZ(i, pa.getY(i) * Math.sin(inclina));
+          pa.setY(i, pa.getY(i) * Math.cos(inclina) - u * u * caida * largo);
+        }
+        card.computeVertexNormals();
+        card.rotateY(-giro);
+        card.translate(0, y, 0);
+        const c = new Float32Array(pa.count * 3);
+        const k2 = 0.8 + R(0, 0.35) + t * 0.15;
+        for (let i = 0; i < pa.count; i++) { c[i * 3] = k2; c[i * 3 + 1] = k2; c[i * 3 + 2] = k2; }
+        card.setAttribute('color', new THREE.BufferAttribute(c, 3));
+        partes.push(card);
+      }
+      // nieve acumulada encima de la rama
+      if (R(0, 1) < 0.85) {
+        const s = new THREE.IcosahedronGeometry(1, 1);
+        const sp = s.attributes.position;
+        for (let i = 0; i < sp.count; i++) { const kk = 0.8 + hash3(i, semilla, p * 13 + k) * 0.4; sp.setXYZ(i, sp.getX(i) * kk, Math.max(-0.3, sp.getY(i)) * kk, sp.getZ(i) * kk); }
+        s.scale(largo * 0.42, largo * 0.09, largo * 0.17);
+        s.translate(largo * 0.45, 0, 0);
+        s.rotateZ(-caida * 0.45);
+        s.rotateY(-giro);
+        s.translate(0, y + largo * 0.03, 0);
+        s.deleteAttribute('uv');
+        s.computeVertexNormals();
+        nieves.push(s);
+      }
+    }
+  }
+  // punta
+  const punta = new THREE.ConeGeometry(0.022, 0.1, 6); punta.translate(0, alto * 0.97, 0);
+  punta.setAttribute('color', new THREE.BufferAttribute(new Float32Array(punta.attributes.position.count * 3).fill(0.6), 3));
+  const uvP = punta.attributes.uv; for (let i = 0; i < uvP.count; i++) uvP.setXY(i, 0.3, 0.45);
+  partes.push(punta);
+  return { ramas: mergeGeometries(partes), nieve: mergeGeometries(nieves), tronco: mergeGeometries(troncos) };
+}
+function construirBosque() {
+  const matRamas = new THREE.MeshStandardMaterial({ map: texturaRama(), vertexColors: true, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.9 });
+  const matNieveRama = new THREE.MeshStandardMaterial({ color: 0xeef3fb, roughness: 0.8 });
+  const matTronco = new THREE.MeshStandardMaterial({ color: 0x3a2618, roughness: 1 });
+  const variantes = [geoPino(1), geoPino(2), geoPino(3)];
+  // dónde va cada pino: una fila cerca, más filas detrás (y algunos a los lados)
+  const sitios = [];
+  for (let i = 0; i < 70; i++) {
+    const fila = i < 22 ? 0 : i < 46 ? 1 : 2;
+    const x = -11 + (i % 24) * (22 / 23) + (hash3(i, 3, 3) - 0.5) * 0.7;
+    const z = -7.2 - fila * 2.6 - hash3(i, 7, 1) * 2.2 - (Math.abs(x) > 5 ? -1.5 : 0);
+    const h = (fila === 0 ? 3.2 : 4) + hash3(i, 2, 9) * 2.6;
+    sitios.push({ x, z, h, v: i % 3, giro: hash3(i, 1, 1) * 6.28 });
+  }
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
+  variantes.forEach((v, iv) => {
+    const mios = sitios.filter((x) => x.v === iv);
+    const capas = [[v.ramas, matRamas], [v.nieve, matNieveRama], [v.tronco, matTronco]].map(([g, m]) => {
+      const im = new THREE.InstancedMesh(g, m, mios.length);
+      im.receiveShadow = true;
+      scene.add(im);
+      return im;
+    });
+    mios.forEach((x, i) => {
+      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), x.giro);
+      s.set(x.h * (0.9 + hash3(i, 5, iv) * 0.25), x.h, x.h * (0.9 + hash3(i, 6, iv) * 0.25));
+      p.set(x.x, -0.06, x.z);
+      m4.compose(p, q, s);
+      capas.forEach((im) => im.setMatrixAt(i, m4));
+    });
+  });
+}
+
+// ---------------------------------------------------------------------
+//  Partículas: trozos de nieve (con física) y nubecillas
+// ---------------------------------------------------------------------
+const MAX_TROZOS = 700;
+const geoTrozo = (() => {
+  const g = new THREE.IcosahedronGeometry(1, 1), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) { const k = 0.75 + hash3(i, 2, 3) * 0.5; p.setXYZ(i, p.getX(i) * k, p.getY(i) * k * 0.8, p.getZ(i) * k); }
+  g.computeVertexNormals();
+  return g;
+})();
+const trozosMalla = new THREE.InstancedMesh(geoTrozo, new THREE.MeshStandardMaterial({ color: 0xf2f6fd, roughness: 0.8 }), MAX_TROZOS);
+trozosMalla.castShadow = true; trozosMalla.receiveShadow = true;
+trozosMalla.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+trozosMalla.frustumCulled = false;
+scene.add(trozosMalla);
+const trozos = []; // {p, v, r, rot, w, quieto}
+let siguienteTrozo = 0;
+const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _s = new THREE.Vector3(), _v = new THREE.Vector3(), _v2 = new THREE.Vector3();
+function soltarTrozos(pos, n, { vel = 2.5, dir = null, tam = 0.025, arriba = 1.5 } = {}) {
+  for (let i = 0; i < n; i++) {
+    const t = { p: pos.clone(), v: new THREE.Vector3(rand(-1, 1), rand(0.2, 1), rand(-1, 1)).normalize().multiplyScalar(vel * rand(0.4, 1)), r: tam * rand(0.5, 1.5), rot: new THREE.Euler(rand(0, 6), rand(0, 6), 0), w: rand(-8, 8), quieto: false };
+    if (dir) t.v.addScaledVector(dir, vel * 0.8);
+    t.v.y += arriba;
+    trozos[siguienteTrozo] = t;
+    siguienteTrozo = (siguienteTrozo + 1) % MAX_TROZOS;
+  }
+}
+function moverTrozos(dt) {
+  for (let i = 0; i < MAX_TROZOS; i++) {
+    const t = trozos[i];
+    if (!t) { _m.makeScale(0, 0, 0); trozosMalla.setMatrixAt(i, _m); continue; }
+    if (!t.quieto) {
+      t.v.y -= 9.8 * dt;
+      t.p.addScaledVector(t.v, dt);
+      t.rot.x += t.w * dt; t.rot.z += t.w * 0.7 * dt;
+      if (t.p.y < t.r * 0.6) {
+        t.p.y = t.r * 0.6;
+        if (Math.abs(t.v.y) < 1) { t.quieto = true; } else { t.v.y *= -0.25; t.v.x *= 0.5; t.v.z *= 0.5; t.w *= 0.5; }
+      }
+    }
+    _q.setFromEuler(t.rot); _s.setScalar(t.r);
+    _m.compose(t.p, _q, _s);
+    trozosMalla.setMatrixAt(i, _m);
+  }
+  trozosMalla.instanceMatrix.needsUpdate = true;
+}
+function limpiarTrozos() { trozos.length = 0; }
+
+const texNube = (() => {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 128;
+  const g = cv.getContext('2d');
+  for (let i = 0; i < 14; i++) {
+    const x = 64 + rand(-26, 26), y = 64 + rand(-26, 26), r = rand(22, 40);
+    const gr = g.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, 'rgba(255,255,255,.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+  }
+  return new THREE.CanvasTexture(cv);
+})();
+const nubes = [];
+function nube(pos, tam = 0.4, dur = 0.9) {
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: texNube, color: 0xeef4ff, transparent: true, depthWrite: false, opacity: 0.9, rotation: rand(0, 6) }));
+  s.position.copy(pos);
+  s.scale.setScalar(tam * 0.4);
+  scene.add(s);
+  nubes.push({ s, t: 0, dur, tam, vy: rand(0.1, 0.35) });
+}
+function moverNubes(dt) {
+  for (let i = nubes.length - 1; i >= 0; i--) {
+    const n = nubes[i];
+    n.t += dt;
+    const k = n.t / n.dur;
+    n.s.scale.setScalar(n.tam * (0.4 + 0.8 * (1 - (1 - k) ** 3)));
+    n.s.position.y += n.vy * dt;
+    n.s.material.opacity = 0.9 * (1 - k) ** 1.5;
+    if (k >= 1) { scene.remove(n.s); n.s.material.dispose(); nubes.splice(i, 1); }
+  }
+}
+
+// ---------------------------------------------------------------------
+//  Animaciones y textos flotantes
+// ---------------------------------------------------------------------
+let reloj = 0;
+const anims = [];
+function animar(dur, fn, fin) { const a = { t: 0, dur, fn, fin }; anims.push(a); fn(0); return a; }
+function esperar(seg, fn) { return animar(seg, () => {}, fn); }
+const ease = {
+  outCubic: (k) => 1 - (1 - k) ** 3,
+  inQuad: (k) => k * k,
+  inOutSine: (k) => -(Math.cos(Math.PI * k) - 1) / 2,
+  outBack: (k) => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * (k - 1) ** 3 + c1 * (k - 1) ** 2; },
+};
+const etiquetas = [];
+function etiqueta(texto, clase, pos, dur = 1.1) {
+  const el = document.createElement('div');
+  el.className = `etiqueta contorno ${clase}`;
+  el.textContent = texto;
+  $('#etiquetas').appendChild(el);
+  etiquetas.push({ el, pos: pos.clone(), t: 0, dur, dx: rand(-0.15, 0.15) });
+}
+function moverEtiquetas(dt) {
+  for (let i = etiquetas.length - 1; i >= 0; i--) {
+    const e = etiquetas[i];
+    e.t += dt;
+    const k = e.t / e.dur;
+    _v.copy(e.pos); _v.y += k * 0.45; _v.x += e.dx * k;
+    _v.project(camera);
+    e.el.style.left = ((_v.x + 1) / 2 * innerWidth) + 'px';
+    e.el.style.top = ((1 - _v.y) / 2 * innerHeight) + 'px';
+    e.el.style.opacity = k < 0.7 ? 1 : 1 - (k - 0.7) / 0.3;
+    e.el.style.transform = `translate(-50%,-50%) scale(${k < 0.15 ? 0.6 + k / 0.15 * 0.6 : 1.2 - Math.min(0.2, (k - 0.15))})`;
+    if (k >= 1) { e.el.remove(); etiquetas.splice(i, 1); }
+  }
+}
+
+// ---------------------------------------------------------------------
+//  Los muñecos
+// ---------------------------------------------------------------------
+const C1 = new THREE.Vector3(0, 0.37, 0), C2 = new THREE.Vector3(0, 0.95, 0.01), C3 = new THREE.Vector3(0, 1.43, 0.02);
+const HOMBRO_D = new THREE.Vector3(0.24, 1.02, 0.02), HOMBRO_I = new THREE.Vector3(-0.24, 1.02, 0.02);
+const POS = { rojo: new THREE.Vector3(-0.92, 0, 0), azul: new THREE.Vector3(0.92, 0, 0) };
+const GIRO = { rojo: THREE.MathUtils.degToRad(58), azul: THREE.MathUtils.degToRad(-58) };
+// Qué se cae y a qué vida (fracción de la vida total)
+const PERDIDAS = [
+  { a: 0.86, que: 'boton0' }, { a: 0.74, que: 'boton2' },
+  { a: 0.62, que: 'gorro' }, { a: 0.5, que: 'brazoI' },
+  { a: 0.38, que: 'cejaI' }, { a: 0.3, que: 'boton1' },
+  { a: 0.22, que: 'nariz' }, { a: 0.12, que: 'cejaD' },
+];
+
+let plantilla = null; // { partes: Map nombre -> malla }
+async function cargarModelo() {
+  const gltf = await new GLTFLoader().loadAsync('modelos/muneco_rojo.glb', (e) => {
+    if (e.total) $('#carga-barra').style.width = Math.round(5 + 70 * e.loaded / e.total) + '%';
+  });
+  plantilla = gltf.scene;
+}
+
+function pelo(malla, capas, largo, densidad, colorRaiz, colorPunta) {
+  for (let i = 1; i <= capas; i++) {
+    const h = i / capas;
+    const m = new THREE.MeshStandardMaterial({ roughness: 0.95, color: new THREE.Color(colorRaiz).lerp(new THREE.Color(colorPunta), h) });
+    m.onBeforeCompile = (sh) => {
+      sh.uniforms.uH = { value: h };
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nuniform float uH; varying vec3 vObj;')
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+          vObj = position;
+          transformed += normal * uH * ${largo.toFixed(4)} + vec3(0.0, -uH * uH * ${(largo * 0.4).toFixed(4)}, 0.0);`);
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform float uH; varying vec3 vObj;\nfloat hsh(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }')
+        .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+          vec3 cel = floor(vObj * ${densidad.toFixed(1)});
+          float r = hsh(cel);
+          vec3 f = fract(vObj * ${densidad.toFixed(1)}) - 0.5;
+          float grosor = (1.0 - uH) * 0.95;
+          if (r < uH * 1.02 || dot(f.xz, f.xz) > grosor * grosor * 0.25) discard;`);
+    };
+    const s = new THREE.Mesh(malla.geometry, m);
+    s.userData.pelo = true;
+    malla.add(s);
+  }
+}
+
+// rejilla de vértices del cuerpo (para abollar solo los cercanos al golpe)
+const CELDA = 0.06;
+function crearRejilla(pos) {
+  const r = new Map();
+  for (let i = 0; i < pos.count; i++) {
+    const k = `${Math.floor(pos.getX(i) / CELDA)},${Math.floor(pos.getY(i) / CELDA)},${Math.floor(pos.getZ(i) / CELDA)}`;
+    let l = r.get(k); if (!l) r.set(k, l = []); l.push(i);
+  }
+  return r;
+}
+
+function centrar(m) {
+  m.geometry.computeBoundingBox();
+  const c = m.geometry.boundingBox.getCenter(new THREE.Vector3());
+  if (c.length() < 1e-3) return;
+  m.geometry = m.geometry.clone().translate(-c.x, -c.y, -c.z);
+  m.position.add(c.multiply(m.scale).applyQuaternion(m.quaternion));
+}
+
+function crearMuneco(equipo) {
+  const raiz = new THREE.Group();
+  raiz.position.copy(POS[equipo]);
+  raiz.rotation.y = GIRO[equipo];
+  if (equipo === 'rojo') raiz.scale.x = -1; // en espejo: los dos lanzan con el brazo de fuera
+  scene.add(raiz);
+  const cuerpo = new THREE.Group(); // se tambalea con los golpes
+  raiz.add(cuerpo);
+
+  const copia = plantilla.clone(true);
+  const mallas = {};
+  copia.traverse((o) => { if (o.isMesh) (mallas[o.name.split('_')[0]] ||= []).push(o); });
+  const porNumero = (a, b) => Number(a.name.split('_')[1]) - Number(b.name.split('_')[1]);
+  for (const l of Object.values(mallas)) l.sort(porNumero);
+
+  // color del equipo en la ropa de lana (el modelo viene en rojo)
+  const recolorear = (m) => {
+    if (m.geometry.attributes.color) {
+      const g = m.geometry = m.geometry.clone(), c = g.attributes.color, base = COLOR.rojo, nuevo = COLOR[equipo];
+      for (let i = 0; i < c.count; i++) {
+        const r = c.getX(i), gg = c.getY(i), b = c.getZ(i);
+        if (r > gg * 2.2 && r > b * 2.2) { const k = r / base.r; c.setXYZ(i, nuevo.r * k, nuevo.g * k, nuevo.b * k); }
+      }
+    }
+    if (m.material.color && m.material.color.r > m.material.color.g * 2.2) m.material = new THREE.MeshStandardMaterial({ color: COLOR[equipo], roughness: 1 });
+  };
+
+  // materiales buenos (el .glb solo guarda lo básico)
+  for (const [parte, lista] of Object.entries(mallas)) {
+    for (const m of lista) {
+      m.castShadow = true; m.receiveShadow = true;
+      const conColor = !!m.geometry.attributes.color;
+      if (parte === 'cuerpo' || parte === 'bola' || parte === 'monton') m.material = matNieve;
+      else if (parte === 'cara' || parte === 'botones') m.material = conColor ? matZanahoria : matCarbon;
+      else if (parte === 'brazoI' || parte === 'brazoD') m.material = matCorteza;
+      else if (conColor) m.material = matTela;
+      else m.material = m.material.clone();
+      if (['manoI', 'manoD', 'bufanda', 'gorro'].includes(parte)) recolorear(m);
+      if (m.name === 'gorro_pompon') { m.material = new THREE.MeshStandardMaterial({ color: 0xf2efe7, roughness: 1 }); }
+      m.children.forEach((h) => { if (h.isMesh) h.castShadow = false; });
+    }
+  }
+
+  // cuerpo partido en tres bolas (para el derrumbe), compartiendo los vértices (para abollar)
+  const malla = mallas.cuerpo[0];
+  const geo = malla.geometry;
+  const pos = geo.attributes.position, idx = geo.index.array;
+  const listas = [[], [], []];
+  for (let i = 0; i < idx.length; i += 3) {
+    const y = (pos.getY(idx[i]) + pos.getY(idx[i + 1]) + pos.getY(idx[i + 2])) / 3;
+    listas[y < 0.7 ? 0 : y < 1.23 ? 1 : 2].push(idx[i], idx[i + 1], idx[i + 2]);
+  }
+  const bolas = [C1, C2, C3].map((c, k) => {
+    const g = new THREE.BufferGeometry();
+    for (const n of ['position', 'normal', 'color']) g.setAttribute(n, geo.attributes[n]);
+    g.setIndex(listas[k]);
+    g.boundingSphere = new THREE.Sphere(c.clone(), 0.6);
+    const m = new THREE.Mesh(g, matNieve);
+    m.castShadow = true; m.receiveShadow = true;
+    m.position.copy(c).multiplyScalar(-1);
+    const grupo = new THREE.Group();
+    grupo.position.copy(c);
+    grupo.add(m);
+    cuerpo.add(grupo);
+    return grupo;
+  });
+  const [base, medio, cabeza] = bolas;
+  const datosMalla = {
+    pos, nrm: geo.attributes.normal, col: geo.attributes.color,
+    pos0: pos.array.slice(), nrm0: geo.attributes.normal.array.slice(), col0: geo.attributes.color.array.slice(),
+    rejilla: crearRejilla(pos), referencia: bolas[0].children[0],
+  };
+
+  // montón de nieve a los pies
+  for (const m of mallas.monton || []) raiz.add(m);
+  raiz.updateMatrixWorld(true);
+
+  // el resto de piezas: se centran (para que giren bien al caer) y se cuelgan de su bola
+  const colgar = (m, padre) => { centrar(m); m.updateMatrix(); padre.updateMatrixWorld(true); cuerpo.updateMatrixWorld(true); m.applyMatrix4(cuerpo.matrixWorld); padre.attach(m); };
+  const brazoD = new THREE.Group(); brazoD.position.copy(HOMBRO_D).sub(C2); medio.add(brazoD);
+  const brazoI = new THREE.Group(); brazoI.position.copy(HOMBRO_I).sub(C2); medio.add(brazoI);
+  const gorro = new THREE.Group(); cabeza.add(gorro);
+  raiz.updateMatrixWorld(true);
+  for (const m of [...(mallas.brazoD || []), ...(mallas.manoD || []), ...(mallas.bola || [])]) colgar(m, brazoD);
+  for (const m of [...(mallas.brazoI || []), ...(mallas.manoI || [])]) colgar(m, brazoI);
+  for (const m of mallas.gorro || []) colgar(m, gorro);
+  for (const m of mallas.bufanda || []) colgar(m, medio);
+  for (const m of mallas.botones || []) colgar(m, medio);
+  for (const m of mallas.cara || []) colgar(m, cabeza);
+  const pompon = (mallas.gorro || []).find((m) => m.name === 'gorro_pompon');
+  if (pompon) pelo(pompon, 14, 0.03, 900, 0xe6e2d8, 0xffffff);
+  const bolaMano = mallas.bola?.[0];
+
+  // piezas que se pueden caer
+  const cara = mallas.cara || [];
+  const piezas = {
+    boton0: mallas.botones?.[0], boton1: mallas.botones?.[1], boton2: mallas.botones?.[2],
+    gorro, brazoI, cejaI: cara[1], cejaD: cara[3], nariz: cara.find((m) => m.geometry.attributes.color),
+  };
+  const sitio = {}; // dónde va cada pieza (para volver a ponerla al reparar)
+  for (const [k, o] of Object.entries(piezas)) if (o) sitio[k] = { padre: o.parent, pos: o.position.clone(), rot: o.quaternion.clone() };
+
+  // bandera del equipo detrás y montón de bolas al lado
+  if (!banderas[equipo]) banderas[equipo] = crearBandera(equipo);
+  // escudo de hielo
+  const escudo = crearEscudo();
+  escudo.position.set(0, 0.95, 0.12);
+  raiz.add(escudo);
+
+  return {
+    equipo, raiz, cuerpo, bolas, base, medio, cabeza, brazoD, brazoI, gorro, bolaMano, piezas, sitio, malla: datosMalla, escudo,
+    vida: B().vida, caidas: new Set(), tamb: new THREE.Vector2(), tambV: new THREE.Vector2(),
+    lanzando: 0, cola: [], esperaLanzar: 0, escudoHasta: 0, vivo: true, sueltos: [],
+  };
+}
+
+// ---------- banderas y munición (decorado de cada equipo) ----------
+const banderas = {};
+function crearBandera(equipo) {
+  const g = new THREE.Group();
+  const lado = equipo === 'rojo' ? -1 : 1;
+  g.position.set(lado * 1.55, 0, -1.7);
+  const palo = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.028, 2.1, 8).translate(0, 1.05, 0), matCorteza);
+  palo.geometry.setAttribute('color', new THREE.Float32BufferAttribute(new Array(palo.geometry.attributes.position.count * 3).fill(0).map((_, i) => [0.3, 0.19, 0.11][i % 3]), 3));
+  palo.castShadow = true;
+  g.add(palo);
+  const tela = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.38, 24, 12).translate(-lado * 0.3, 0, 0), new THREE.MeshStandardMaterial({ color: COLOR[equipo], roughness: 0.85, side: THREE.DoubleSide }));
+  tela.position.set(0, 1.86, 0);
+  tela.castShadow = true;
+  tela.userData.base = tela.geometry.attributes.position.array.slice();
+  tela.userData.lado = lado;
+  g.add(tela);
+  g.userData.tela = tela;
+  // montón de bolas de nieve (munición) junto al muñeco
+  const montonBolas = new THREE.Group();
+  const capas = [[0, 0], [0.17, 0], [0.085, 0.145], [-0.17, 0], [-0.085, 0.145], [0, 0.29]];
+  for (const [x, y] of capas) {
+    const b = crearProyectil(0.085);
+    scene.remove(b);
+    b.position.set(x, 0.08 + y * 0.95, (y > 0 ? -0.02 : 0.03));
+    b.rotation.set(rand(0, 6), rand(0, 6), 0);
+    b.receiveShadow = true;
+    montonBolas.add(b);
+  }
+  montonBolas.position.set(lado * 0.62, 0, -0.4);
+  montonBolas.rotation.y = lado * 0.4;
+  g.add(montonBolas);
+  montonBolas.position.x -= g.position.x - POS[equipo].x;
+  montonBolas.position.z -= g.position.z;
+  scene.add(g);
+  return g;
+}
+function ondearBanderas() {
+  for (const g of Object.values(banderas)) {
+    const tela = g.userData.tela, p = tela.geometry.attributes.position, b = tela.userData.base, lado = tela.userData.lado;
+    for (let i = 0; i < p.count; i++) {
+      const x = b[i * 3], y = b[i * 3 + 1];
+      const d = Math.abs(x) / 0.6;
+      p.setZ(i, Math.sin(reloj * 4 - d * 6 + y * 2) * 0.06 * d + Math.sin(reloj * 7 - d * 11) * 0.015 * d);
+      p.setY(i, y - d * d * 0.05);
+    }
+    p.needsUpdate = true;
+    tela.geometry.computeVertexNormals();
+    void lado;
+  }
+}
+
+// ---------- escudo de hielo ----------
+function crearEscudo() {
+  const geo = new THREE.SphereGeometry(1.05, 48, 32, -Math.PI * 0.42, Math.PI * 0.84, Math.PI * 0.12, Math.PI * 0.62);
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+    uniforms: { uT: { value: 0 }, uFuerza: { value: 0 }, uGolpe: { value: 0 } },
+    vertexShader: `varying vec3 vN; varying vec3 vV; varying vec3 vP;
+      void main(){ vP = position; vec4 mv = modelViewMatrix * vec4(position,1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `uniform float uT; uniform float uFuerza; uniform float uGolpe; varying vec3 vN; varying vec3 vV; varying vec3 vP;
+      float h(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
+      void main(){
+        float fr = pow(1.0 - abs(dot(vN, vV)), 2.2);
+        vec2 c = vec2(atan(vP.x, vP.z) * 9.0, vP.y * 14.0);
+        vec2 id = floor(c); vec2 f = fract(c);
+        float borde = smoothstep(0.08, 0.0, min(min(f.x, f.y), min(1.0 - f.x, 1.0 - f.y)));
+        float brillo = 0.5 + 0.5 * sin(uT * 3.0 + h(id) * 6.28);
+        vec3 col = vec3(0.55, 0.85, 1.0) * (0.10 + fr * 0.9 + borde * 0.22 * brillo) + vec3(1.0) * uGolpe * 0.5;
+        gl_FragColor = vec4(col * uFuerza, 1.0);
+      }`,
+  });
+  const m = new THREE.Mesh(geo, mat);
+  m.visible = false;
+  return m;
+}
+
+// ---------------------------------------------------------------------
+//  Abolladuras: el golpe hunde la nieve y la sombrea un poco
+// ---------------------------------------------------------------------
+const _l = new THREE.Vector3(), _n = new THREE.Vector3(), _t = new THREE.Vector3();
+function abollar(mu, puntoMundo, R, D) {
+  const M = mu.malla;
+  // el punto, en coordenadas del modelo
+  M.referencia.updateMatrixWorld();
+  _l.copy(puntoMundo); M.referencia.worldToLocal(_l);
+  const { pos, nrm, col, pos0, col0, rejilla } = M;
+  const pa = pos.array, na = nrm.array, ca = col.array;
+  const r0 = Math.floor((_l.x - R) / CELDA), r1 = Math.floor((_l.x + R) / CELDA);
+  const s0 = Math.floor((_l.y - R) / CELDA), s1 = Math.floor((_l.y + R) / CELDA);
+  const t0 = Math.floor((_l.z - R) / CELDA), t1 = Math.floor((_l.z + R) / CELDA);
+  let tocados = 0;
+  for (let a = r0; a <= r1; a++) for (let b = s0; b <= s1; b++) for (let c = t0; c <= t1; c++) {
+    const lista = rejilla.get(`${a},${b},${c}`);
+    if (!lista) continue;
+    for (const i of lista) {
+      const i3 = i * 3;
+      const dx = pa[i3] - _l.x, dy = pa[i3 + 1] - _l.y, dz = pa[i3 + 2] - _l.z;
+      const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      if (d >= R) continue;
+      const u = d / R, t = 1 - u * u;
+      // irregular: la nieve no se hunde como un círculo perfecto
+      const irr = 0.75 + 0.5 * hash3(Math.floor(pa[i3] * 90), Math.floor(pa[i3 + 1] * 90), Math.floor(pa[i3 + 2] * 90));
+      const hondo = D * t * t * irr;
+      _n.set(na[i3], na[i3 + 1], na[i3 + 2]);
+      pa[i3] -= _n.x * hondo; pa[i3 + 1] -= _n.y * hondo; pa[i3 + 2] -= _n.z * hondo;
+      // la normal se inclina hacia el centro del hoyo
+      const pend = D * 4 * t * u / R * 0.9;
+      _t.set(dx, dy, dz).addScaledVector(_n, -(dx * _n.x + dy * _n.y + dz * _n.z));
+      if (_t.lengthSq() > 1e-10) { _t.normalize(); _n.addScaledVector(_t, -pend).normalize(); na[i3] = _n.x; na[i3 + 1] = _n.y; na[i3 + 2] = _n.z; }
+      // sombra azulada dentro del hoyo
+      const k = 1 - 0.22 * t;
+      ca[i3] = Math.max(col0[i3] * 0.55, ca[i3] * k); ca[i3 + 1] = Math.max(col0[i3 + 1] * 0.6, ca[i3 + 1] * (1 - 0.17 * t)); ca[i3 + 2] = Math.max(col0[i3 + 2] * 0.7, ca[i3 + 2] * (1 - 0.08 * t));
+      tocados++;
+    }
+  }
+  if (tocados) { pos.needsUpdate = true; nrm.needsUpdate = true; col.needsUpdate = true; }
+  void pos0;
+}
+// reparar: la nieve vuelve poco a poco a su forma
+function alisar(mu, f) {
+  const { pos, nrm, col, pos0, nrm0, col0 } = mu.malla;
+  const pa = pos.array, na = nrm.array, ca = col.array;
+  for (let i = 0; i < pa.length; i++) { pa[i] += (pos0[i] - pa[i]) * f; na[i] += (nrm0[i] - na[i]) * f; ca[i] += (col0[i] - ca[i]) * f; }
+  pos.needsUpdate = true; nrm.needsUpdate = true; col.needsUpdate = true;
+}
+function alisarTodo(mu) {
+  mu.malla.pos.array.set(mu.malla.pos0); mu.malla.nrm.array.set(mu.malla.nrm0); mu.malla.col.array.set(mu.malla.col0);
+  mu.malla.pos.needsUpdate = mu.malla.nrm.needsUpdate = mu.malla.col.needsUpdate = true;
+}
+
+// un punto del cuerpo que se vea desde el que lanza (para apuntar)
+function puntoDeImpacto(mu, desde) {
+  const M = mu.malla, pa = M.pos.array, na = M.nrm0;
+  M.referencia.updateMatrixWorld();
+  const mat = M.referencia.matrixWorld;
+  const nm = new THREE.Matrix3().getNormalMatrix(mat);
+  let mejor = null, mejorS = -2;
+  for (let k = 0; k < 40; k++) {
+    const i = Math.floor(Math.random() * (pa.length / 3)) * 3;
+    const y = pa[i + 1];
+    if (y < 0.12 || y > 1.62) continue;
+    _n.set(na[i], na[i + 1], na[i + 2]).applyMatrix3(nm).normalize();
+    _v.set(pa[i], pa[i + 1], pa[i + 2]).applyMatrix4(mat);
+    _v2.copy(desde).sub(_v).normalize();
+    const s = _n.dot(_v2) + rand(0, 0.35);
+    if (s > mejorS) { mejorS = s; mejor = _v.clone(); }
+  }
+  return mejor || mu.raiz.position.clone().add(new THREE.Vector3(0, 0.9, 0));
+}
+
+// ---------------------------------------------------------------------
+//  Piezas que se caen (y vuelven al reparar)
+// ---------------------------------------------------------------------
+function soltarPieza(mu, clave, fuerte = 1) {
+  const o = mu.piezas[clave];
+  if (!o || mu.caidas.has(clave)) return;
+  mu.caidas.add(clave);
+  scene.attach(o);
+  const lejos = _v.copy(o.getWorldPosition(new THREE.Vector3())).sub(mu.raiz.position).setY(0).normalize();
+  const fis = { o, v: new THREE.Vector3(lejos.x * rand(0.8, 1.6), rand(1.5, 3), lejos.z * rand(0.8, 1.6)).multiplyScalar(fuerte), w: new THREE.Vector3(rand(-6, 6), rand(-4, 4), rand(-6, 6)), alto: clave === 'brazoI' ? 0.05 : clave === 'gorro' ? 0.1 : 0.03, clave };
+  mu.sueltos.push(fis);
+  sonidos.play('caePieza');
+}
+function moverSueltos(mu, dt) {
+  for (const f of mu.sueltos) {
+    if (f.volviendo) continue;
+    f.v.y -= 9.8 * dt;
+    f.o.position.addScaledVector(f.v, dt);
+    _q.setFromEuler(_e.set(f.w.x * dt, f.w.y * dt, f.w.z * dt));
+    f.o.quaternion.premultiply(_q);
+    if (f.o.position.y < f.alto) {
+      f.o.position.y = f.alto;
+      f.v.y *= -0.3; f.v.x *= 0.6; f.v.z *= 0.6; f.w.multiplyScalar(0.55);
+      if (Math.abs(f.v.y) < 0.4) f.v.y = 0;
+    }
+    if (f.frena && f.o.position.y <= f.alto + 0.01) { const k = Math.pow(0.15, dt); f.v.x *= k; f.v.z *= k; f.w.multiplyScalar(k); }
+  }
+}
+function devolverPieza(mu, clave) {
+  const f = mu.sueltos.find((s) => s.clave === clave && !s.volviendo);
+  const s = mu.sitio[clave];
+  if (!f || !s) { mu.caidas.delete(clave); return; }
+  f.volviendo = true;
+  const p0 = f.o.position.clone(), q0 = f.o.quaternion.clone();
+  const destinoP = new THREE.Vector3(), destinoQ = new THREE.Quaternion(), tmp = new THREE.Object3D();
+  animar(0.7, (k) => {
+    s.padre.updateMatrixWorld(true);
+    tmp.position.copy(s.pos); tmp.quaternion.copy(s.rot); tmp.updateMatrix();
+    tmp.matrix.premultiply(s.padre.matrixWorld).decompose(destinoP, destinoQ, _s);
+    const e = ease.inOutSine(k);
+    f.o.position.lerpVectors(p0, destinoP, e); f.o.position.y += Math.sin(Math.PI * k) * 0.5;
+    f.o.quaternion.slerpQuaternions(q0, destinoQ, e);
+  }, () => {
+    s.padre.attach(f.o);
+    f.o.position.copy(s.pos); f.o.quaternion.copy(s.rot);
+    mu.sueltos.splice(mu.sueltos.indexOf(f), 1);
+    mu.caidas.delete(clave);
+    nube(f.o.getWorldPosition(new THREE.Vector3()), 0.3, 0.6);
+  });
+}
+function revisarPiezas(mu) {
+  const f = mu.vida / B().vida;
+  for (const p of PERDIDAS) {
+    if (f <= p.a && !mu.caidas.has(p.que)) soltarPieza(mu, p.que);
+    else if (f > p.a + 0.03 && mu.caidas.has(p.que)) devolverPieza(mu, p.que);
+  }
+}
+
+// ---------------------------------------------------------------------
+//  Lanzamientos
+// ---------------------------------------------------------------------
+let geoBola = null;
+const proyectiles = [];
+function crearProyectil(tam) {
+  if (!geoBola) {
+    let base = null;
+    plantilla.traverse((o) => { if (!base && o.isMesh && o.name.startsWith('bola')) base = o; });
+    geoBola = base.geometry.clone();
+    geoBola.computeBoundingSphere();
+    const c = geoBola.boundingSphere.center;
+    geoBola.translate(-c.x, -c.y, -c.z);
+    geoBola.computeBoundingSphere();
+  }
+  const m = new THREE.Mesh(geoBola, matNieve);
+  m.scale.setScalar(tam / geoBola.boundingSphere.radius);
+  m.castShadow = true;
+  scene.add(m);
+  return m;
+}
+const HUECO = new THREE.Vector3();
+function lanzar(desde, haciaMu, { tam = 0.085, dur = null, alto = 0.55, dano = B().dano_bola, grande = false, equipo, alLlegar } = {}) {
+  const destino = puntoDeImpacto(haciaMu, desde);
+  const m = crearProyectil(tam);
+  m.position.copy(desde);
+  const d = desde.distanceTo(destino);
+  const p = { m, desde: desde.clone(), destino, t: 0, dur: dur || 0.2 + d * 0.1, alto: alto + d * 0.06, dano, grande, equipo, mu: haciaMu, tam, giro: new THREE.Vector3(rand(-10, 10), rand(-10, 10), rand(-10, 10)), alLlegar };
+  proyectiles.push(p);
+  sonidos.play('lanzar');
+  return p;
+}
+function moverProyectiles(dt) {
+  for (let i = proyectiles.length - 1; i >= 0; i--) {
+    const p = proyectiles[i];
+    p.t += dt;
+    const k = Math.min(1, p.t / p.dur);
+    p.m.position.lerpVectors(p.desde, p.destino, k);
+    p.m.position.y += Math.sin(Math.PI * k) * p.alto;
+    p.m.rotation.x += p.giro.x * dt; p.m.rotation.y += p.giro.y * dt;
+    // ¿choca con el escudo?
+    const mu = p.mu;
+    if (mu.escudo.visible && k > 0.5) {
+      const c = mu.escudo.getWorldPosition(_v);
+      if (p.m.position.distanceTo(c) < 1.05 + p.tam && _v2.copy(p.m.position).sub(c).dot(mu.escudo.getWorldDirection(new THREE.Vector3())) > -0.2) {
+        golpeEscudo(mu, p.m.position.clone(), p.grande);
+        scene.remove(p.m); proyectiles.splice(i, 1);
+        continue;
+      }
+    }
+    if (k >= 1) {
+      scene.remove(p.m); proyectiles.splice(i, 1);
+      impacto(p);
+    }
+  }
+}
+function impacto(p) {
+  const mu = p.mu;
+  const fuerza = p.grande ? 1 : 0.35;
+  soltarTrozos(p.destino, p.grande ? 60 : 10, { vel: p.grande ? 3.5 : 1.6, tam: p.grande ? 0.05 : 0.022, dir: _v.copy(p.destino).sub(p.desde).setY(0).normalize().multiplyScalar(-0.5) });
+  nube(p.destino, p.grande ? 1.4 : 0.38, p.grande ? 1.3 : 0.7);
+  if (!mu.vivo) return;
+  abollar(mu, p.destino, p.grande ? 0.24 : 0.085, p.grande ? 0.07 : 0.022);
+  // tambaleo
+  const dir = _v.copy(p.destino).sub(p.desde).normalize();
+  mu.tambV.x += dir.z * fuerza * 2.2; mu.tambV.y -= dir.x * fuerza * 2.2;
+  sonidos.play(p.grande ? 'bolazo' : 'impacto', 1);
+  if (p.grande) temblor = Math.max(temblor, 0.14);
+  danar(mu, p.dano, p.destino, p.grande);
+  p.alLlegar?.();
+}
+function golpeEscudo(mu, pos, grande) {
+  mu.escudo.material.uniforms.uGolpe.value = 1;
+  soltarTrozos(pos, grande ? 30 : 8, { vel: grande ? 3 : 1.5, tam: 0.02 });
+  nube(pos, grande ? 0.9 : 0.3, 0.6);
+  sonidos.play('hielo');
+  etiqueta('🛡️', 'escudo', pos, 0.7);
+  if (grande) quitarEscudo(mu); // la bola gigante rompe el escudo
+}
+
+// el muñeco lanza con el brazo derecho (cola de bolas)
+function encolarBolas(equipo, n) {
+  const mu = munecos[equipo];
+  for (let i = 0; i < Math.min(n, 200); i++) mu.cola.push(1);
+}
+function lanzadorDe(mu) {
+  mu.bolaMano?.updateMatrixWorld(true);
+  return mu.bolaMano ? mu.bolaMano.getWorldPosition(new THREE.Vector3()) : mu.raiz.position.clone().add(new THREE.Vector3(0, 1.6, 0));
+}
+function actualizarLanzador(mu, dt) {
+  mu.esperaLanzar -= dt;
+  if (mu.vivo && mu.cola.length && mu.esperaLanzar <= 0 && estado.fase === 'jugando') {
+    const enemigo = munecos[otro(mu.equipo)];
+    if (!enemigo.vivo) { mu.cola.length = 0; return; }
+    const prisa = mu.cola.length > 3;
+    mu.cola.shift();
+    // con muchas bolas en cola, también lanzan los compañeros de equipo desde detrás de la cámara
+    if (prisa && Math.random() < 0.65) {
+      const desde = mu.raiz.position.clone().add(new THREE.Vector3(rand(-0.6, 0.3) * (mu.equipo === 'rojo' ? 1 : -1), rand(0.6, 1.4), rand(1.5, 3)));
+      lanzar(desde, enemigo, { equipo: mu.equipo });
+      mu.esperaLanzar = Math.max(0.03, 0.09 - mu.cola.length * 0.002);
+      return;
+    }
+    // si el brazo aún volvía del lanzamiento anterior, empieza otro (esa bola ya salió)
+    if (mu.lanzando > 0 && !mu.soltado) lanzar(lanzadorDe(mu), munecos[otro(mu.equipo)], { equipo: mu.equipo });
+    mu.lanzando = 0.0001; mu.soltado = false;
+    mu.esperaLanzar = prisa ? 0.16 : 0.27;
+  }
+  // animación del brazo: atrás, adelante y vuelta
+  if (mu.lanzando > 0) {
+    mu.lanzando += dt / 0.26;
+    const k = mu.lanzando;
+    let a;
+    if (k < 0.35) a = -0.7 * ease.outCubic(k / 0.35);
+    else if (k < 0.55) a = -0.7 + 2.0 * ease.inQuad((k - 0.35) / 0.2);
+    else a = 1.3 * (1 - ease.inOutSine(Math.min(1, (k - 0.55) / 0.45)));
+    mu.brazoD.rotation.x = a;
+    if (k >= 0.42 && !mu.soltado) {
+      mu.soltado = true;
+      const desde = lanzadorDe(mu);
+      if (mu.bolaMano) mu.bolaMano.visible = false;
+      lanzar(desde, munecos[otro(mu.equipo)], { equipo: mu.equipo });
+    }
+    if (k >= 1) {
+      mu.lanzando = 0; mu.soltado = false; mu.brazoD.rotation.x = 0;
+      if (mu.bolaMano) { mu.bolaMano.visible = true; const b = mu.bolaMano; animar(0.2, (t) => b.scale.setScalar(Math.max(0.01, ease.outBack(t))), () => b.scale.setScalar(1)); }
+    }
+  }
+}
+
+// bola gigante: cae desde detrás del equipo que la manda
+function bolazo(equipo, dano) {
+  const mu = munecos[equipo], enemigo = munecos[otro(equipo)];
+  if (!enemigo.vivo) return;
+  const desde = mu.raiz.position.clone().add(new THREE.Vector3(equipo === 'rojo' ? -1.6 : 1.6, 3.4, 1.2));
+  const p = lanzar(desde, enemigo, { tam: 0.36, dur: 0.8, alto: 0.6, dano, grande: true, equipo });
+  // el objetivo: el pecho, para que se vea bien
+  p.destino.copy(enemigo.raiz.position).add(new THREE.Vector3(equipo === 'rojo' ? -0.15 : 0.15, 1.0, 0.25));
+  etiqueta('☄️', equipo, desde, 1);
+}
+// avalancha: caen bloques de nieve encima del muñeco enemigo
+function avalancha(equipo, dano) {
+  const enemigo = munecos[otro(equipo)];
+  if (!enemigo.vivo) return;
+  if (enemigo.escudo.visible) quitarEscudo(enemigo);
+  sonidos.play('avalancha');
+  const n = 14;
+  for (let i = 0; i < n; i++) {
+    esperar(i * 0.11, () => {
+      const c = enemigo.raiz.position;
+      const destino = puntoDeImpacto(enemigo, c.clone().add(new THREE.Vector3(0, 5, 0.5)));
+      const m = crearProyectil(rand(0.12, 0.22));
+      const desde = destino.clone().add(new THREE.Vector3(rand(-0.4, 0.4), 4.5, rand(-0.3, 0.3)));
+      m.position.copy(desde);
+      proyectiles.push({ m, desde, destino, t: 0, dur: 0.55, alto: 0, dano: dano / n, grande: i === n - 1, equipo, mu: enemigo, tam: 0.18, giro: new THREE.Vector3(rand(-6, 6), rand(-6, 6), rand(-6, 6)) });
+    });
+  }
+  temblor = Math.max(temblor, 0.08);
+}
+
+function ponerEscudo(equipo, seg) {
+  const mu = munecos[equipo];
+  if (!mu.vivo) return;
+  mu.escudoHasta = Math.max(mu.escudoHasta, reloj) + seg;
+  if (!mu.escudo.visible) {
+    mu.escudo.visible = true;
+    animar(0.4, (k) => { mu.escudo.material.uniforms.uFuerza.value = ease.outBack(k); mu.escudo.scale.setScalar(0.6 + 0.4 * ease.outBack(k)); });
+  }
+  sonidos.play('escudo');
+  $(`.barra.${equipo}`).classList.add('escudo');
+}
+function quitarEscudo(mu) {
+  if (!mu.escudo.visible) return;
+  mu.escudoHasta = 0;
+  const c = mu.escudo.getWorldPosition(new THREE.Vector3());
+  soltarTrozos(c, 25, { vel: 2.5, tam: 0.02 });
+  sonidos.play('hielo');
+  animar(0.3, (k) => { mu.escudo.material.uniforms.uFuerza.value = 1 - k; mu.escudo.scale.setScalar(1 + k * 0.15); }, () => { mu.escudo.visible = false; mu.escudo.scale.setScalar(1); });
+  $(`.barra.${mu.equipo}`).classList.remove('escudo');
+}
+
+// reparar: copos y trozos de nieve vienen girando en remolino y se pegan al muñeco
+const matRemolino = new THREE.MeshStandardMaterial({ color: 0xf4f8ff, roughness: 0.7, emissive: 0x9fd8ff, emissiveIntensity: 0.35 });
+function remolinoNieve(mu, n) {
+  const c = mu.raiz.position;
+  for (let i = 0; i < n; i++) {
+    const m = new THREE.Mesh(geoTrozo, matRemolino);
+    m.scale.setScalar(rand(0.015, 0.035));
+    scene.add(m);
+    const a0 = rand(0, Math.PI * 2), r0 = rand(0.9, 1.4), y0 = rand(0.1, 0.5), y1 = rand(0.25, 1.55);
+    const vueltas = rand(1.2, 1.9), retraso = i / n * 0.45;
+    const destino = puntoDeImpacto(mu, c.clone().add(new THREE.Vector3(Math.sin(a0) * 3, 1, Math.cos(a0) * 3)));
+    esperar(retraso, () => animar(0.85, (k) => {
+      const e = ease.inOutSine(k), a = a0 + vueltas * Math.PI * 2 * e, r = r0 * (1 - e);
+      m.position.set(c.x + Math.sin(a) * r, y0 + (y1 - y0) * e + Math.sin(k * Math.PI) * 0.25, c.z + Math.cos(a) * r);
+      if (k > 0.75) m.position.lerp(destino, (k - 0.75) / 0.25);
+      m.rotation.set(k * 9, k * 7, 0);
+    }, () => { scene.remove(m); if (Math.random() < 0.3) nube(destino, 0.18, 0.5); }));
+  }
+}
+
+function reparar(equipo, n) {  const mu = munecos[equipo];
+  if (!mu.vivo) return;
+  const antes = mu.vida;
+  mu.vida = Math.min(B().vida, mu.vida + n);
+  const f = (mu.vida - antes) / Math.max(1, B().vida - antes);
+  animar(0.6, (k) => { if (k > 0) alisar(mu, f * 0.12); });
+  remolinoNieve(mu, Math.min(60, 14 + (mu.vida - antes) * 0.9));
+  for (let i = 0; i < 6; i++) esperar(0.5 + i * 0.08, () => nube(mu.raiz.position.clone().add(new THREE.Vector3(rand(-0.4, 0.4), rand(0.2, 1.5), rand(-0.3, 0.4))), 0.45, 0.8));
+  etiqueta(`❄ +${Math.round(mu.vida - antes)}`, 'cura' + (mu.vida - antes >= 25 ? ' grande' : ''), mu.raiz.position.clone().add(new THREE.Vector3(0, 1.9, 0)), 1.4);
+  sonidos.play('reparar');
+  revisarPiezas(mu);
+  pintarVidas();
+  if (mu.cuenta && mu.vida > 0) salvar(mu);
+}
+
+// ---------------------------------------------------------------------
+//  Vida, derrumbe y rondas
+// ---------------------------------------------------------------------
+const estado = { fase: 'cargando', ronda: 1, pausa: false };
+let munecos = {};
+let temblor = 0;
+const ranking = { rojo: new Map(), azul: new Map() };
+
+function danar(mu, n, donde, grande) {
+  if (!mu.vivo || estado.fase !== 'jugando') return;
+  mu.vida = Math.max(0, mu.vida - n);
+  etiqueta(`−${Math.round(n * 10) / 10}`, otro(mu.equipo) + (grande ? ' grande' : ''), donde, grande ? 1.4 : 0.9);
+  const barra = $(`.barra.${mu.equipo}`);
+  barra.classList.remove('golpe'); void barra.offsetWidth; barra.classList.add('golpe');
+  revisarPiezas(mu);
+  pintarVidas();
+  if (mu.vida <= 0 && !mu.cuenta) empezarCuenta(mu);
+}
+
+// ---------- cuenta atrás: con vida 0 el muñeco aguanta unos segundos y, si su equipo lo repara, se salva ----------
+function empezarCuenta(mu) {
+  const total = Math.round(Number(B().cuenta_atras ?? 20));
+  if (!(total > 0)) return derrumbar(mu);
+  mu.cuenta = { n: total, t: 0 };
+  sonidos.play('alarma');
+  $(`.barra.${mu.equipo}`).classList.add('peligro');
+  pintarCuenta(mu, true);
+}
+function pintarCuenta(mu, tic) {
+  const el = $(`#cuenta-${mu.equipo}`), c = mu.cuenta;
+  if (!c) return;
+  el.classList.remove('oculto');
+  el.classList.toggle('final', c.n <= 5);
+  const n = el.querySelector('.c-num');
+  n.textContent = c.n;
+  if (tic) { n.classList.remove('tic'); void n.offsetWidth; n.classList.add('tic'); }
+}
+function ocultarCuenta(equipo) {
+  $(`#cuenta-${equipo}`).classList.add('oculto');
+  $(`.barra.${equipo}`).classList.remove('peligro');
+}
+function salvar(mu) {
+  mu.cuenta = null;
+  ocultarCuenta(mu.equipo);
+  sonidos.play('salvado');
+  etiqueta('¡SALVADO!', 'cura grande', mu.raiz.position.clone().add(new THREE.Vector3(0, 2.2, 0)), 1.8);
+  animar(0.7, (k) => { mu.cuerpo.position.y = Math.sin(k * Math.PI) * 0.15; });
+}
+const _pc = new THREE.Vector3();
+function actualizarCuenta(dt) {
+  for (const e of EQUIPOS) {
+    const mu = munecos[e], c = mu?.cuenta;
+    if (!c) continue;
+    // el número sigue al muñeco (encima de su cabeza)
+    _pc.copy(mu.raiz.position).add(_v.set(0, 2.05, 0)).project(camera);
+    const el = $(`#cuenta-${e}`);
+    el.style.left = Math.min(68, Math.max(32, (_pc.x + 1) / 2 * 100)) + '%'; // sin pisar la lista de regalos de los lados
+    el.style.top = ((1 - _pc.y) / 2 * 100) + '%';
+    if (estado.fase !== 'jugando') continue;
+    // tiembla de nervios, más cuanto menos queda
+    if (Math.random() < dt * (c.n <= 5 ? 14 : 6)) { mu.tambV.x += rand(-1, 1) * (c.n <= 5 ? 2.2 : 1); mu.tambV.y += rand(-1, 1) * (c.n <= 5 ? 2.2 : 1); }
+    c.t += dt;
+    const dur = c.n <= 5 ? 2 : 1; // los últimos 5 segundos tardan el doble en contar
+    if (c.t < dur) continue;
+    c.t -= dur;
+    c.n--;
+    if (c.n <= 0) { mu.cuenta = null; ocultarCuenta(e); derrumbar(mu); continue; }
+    sonidos.play('tic', c.n <= 5);
+    pintarCuenta(mu, true);
+  }
+}
+
+function pintarVidas() {
+  for (const e of EQUIPOS) {
+    const mu = munecos[e]; if (!mu) continue;
+    const pct = Math.max(0, mu.vida / B().vida * 100);
+    $(`#vida-${e}`).style.width = pct + '%';
+    $(`#perdida-${e}`).style.width = pct + '%';
+    $(`#num-${e}`).textContent = Math.ceil(mu.vida);
+  }
+}
+
+function derrumbar(mu) {
+  mu.vivo = false;
+  for (const e of EQUIPOS) { if (munecos[e]) munecos[e].cuenta = null; ocultarCuenta(e); }
+  estado.fase = 'derrumbe';
+  const ganador = otro(mu.equipo);
+  quitarEscudo(mu);
+  mu.cola.length = 0; munecos[ganador].cola.length = 0;
+  for (const p of [...proyectiles]) { scene.remove(p.m); }
+  proyectiles.length = 0;
+  sonidos.play('derrumbe');
+  temblor = 0.2;
+  // lo que quede puesto sale volando
+  for (const k of Object.keys(mu.piezas)) soltarPieza(mu, k, 0.8);
+  // las tres bolas se separan: la cabeza sale rodando, el medio cae de lado y la base se aplasta
+  const lado = mu.equipo === 'rojo' ? -1 : 1;
+  for (const [i, g] of mu.bolas.entries()) {
+    scene.attach(g);
+    const r = [0.38, 0.3, 0.21][i];
+    mu.sueltos.push({ o: g, v: new THREE.Vector3(lado * [0, 0.35, 0.55][i] + rand(-0.15, 0.15), [0, 1.0, 1.9][i], [0, 0.9, 1.4][i] + rand(-0.15, 0.15)), w: new THREE.Vector3([0, 2.5, 4][i], 0, -lado * [0, 1.5, 3][i]), alto: r * (i === 0 ? 0.6 : 0.9), clave: 'bola' + i, frena: true });
+  }
+  // la base se hunde (aplastada)
+  const base = mu.bolas[0];
+  animar(0.8, (k) => { base.scale.set(1 + 0.25 * k, 1 - 0.45 * ease.outCubic(k), 1 + 0.25 * k); });
+  for (let i = 0; i < 10; i++) esperar(i * 0.05, () => nube(mu.raiz.position.clone().add(new THREE.Vector3(rand(-0.7, 0.7), rand(0.1, 1.2), rand(-0.5, 0.6))), rand(0.8, 1.4), 1.6));
+  soltarTrozos(mu.raiz.position.clone().add(new THREE.Vector3(0, 0.9, 0)), 140, { vel: 3.2, tam: 0.045 });
+  // punto para el otro equipo
+  esperar(1.2, () => {
+    const m = { ...B().marcador };
+    m[ganador] = (m[ganador] || 0) + 1;
+    B().marcador = m;
+    guardarMarcador();
+    pintarMarcador(ganador);
+    sonidos.play('punto');
+    sonidos.play('ganar');
+    const top = [...ranking[ganador].entries()].sort((a, b) => b[1] - a[1])[0];
+    mostrarBanner(ganador, m, top);
+    estado.fase = 'fin';
+    // celebración: el ganador salta
+    const g = munecos[ganador];
+    animar(1.6, (k) => { g.cuerpo.position.y = Math.abs(Math.sin(k * Math.PI * 3)) * 0.18 * (1 - k); });
+    esperar(Math.max(4, Number(B().reinicio_segundos) || 9), nuevaRonda);
+  });
+}
+
+// cartel de victoria: rayos del color del equipo, trofeo, «¡VICTORIA!» en neón, marcador y MVP, con confeti
+function mostrarBanner(equipo, m, top) {
+  const b = $('#banner');
+  const confeti = Array.from({ length: 46 }, (_, i) => {
+    const color = i % 3 === 0 ? '#f5c445' : i % 3 === 1 ? (equipo === 'rojo' ? '#ff3d50' : '#4d9bff') : '#fff0d6';
+    return `<i style="left:${(i * 37) % 100}%;background:${color};animation-delay:${(i % 12) * 0.12}s;animation-duration:${2.4 + (i % 5) * 0.35}s;--giro:${(i % 2 ? 1 : -1) * (360 + i * 25)}deg;--dx:${((i * 53) % 60) - 30}px"></i>`;
+  }).join('');
+  b.innerHTML = `
+    <div class="b-velo"></div><div class="b-rayos"></div><div class="b-confeti">${confeti}</div>
+    <div class="b-caja">
+      <div class="b-trofeo">🏆</div>
+      <div class="b-victoria">¡VICTORIA!</div>
+      <div class="b-equipo"><span>EQUIPO ${NOMBRE[equipo]}</span></div>
+      <div class="b-marcador"><span class="rojo${equipo === 'rojo' ? ' gana' : ''}">${m.rojo || 0}</span><span class="guion">–</span><span class="azul${equipo === 'azul' ? ' gana' : ''}">${m.azul || 0}</span></div>
+      ${top ? `<div class="b-mvp"><span class="corona">👑</span><span class="et">MVP</span><b>${esc(top[0])}</b><small>${top[1]} 🪙</small></div>` : ''}
+    </div>`;
+  b.className = equipo;
+}
+
+function quitarMuneco(mu) {
+  for (const f of mu.sueltos) scene.remove(f.o);
+  scene.remove(mu.raiz);
+}
+
+function nuevaRonda() {
+  $('#banner').className = 'oculto';
+  for (const e of EQUIPOS) {
+    const viejo = munecos[e];
+    if (viejo) {
+      // lo viejo se hunde en la nieve
+      const cosas = [viejo.raiz, ...viejo.sueltos.map((f) => f.o)];
+      const y0 = cosas.map((o) => o.position.y);
+      animar(0.8, (k) => cosas.forEach((o, i) => { o.position.y = y0[i] - k * 1.3; }), () => quitarMuneco(viejo));
+    }
+  }
+  limpiarTrozos();
+  esperar(viejoAlguno() ? 0.6 : 0, () => {
+    for (const e of EQUIPOS) {
+      const mu = crearMuneco(e);
+      munecos[e] = mu;
+      // sale de la nieve
+      animar(0.9, (k) => { mu.raiz.position.y = -1.9 * (1 - ease.outBack(k)); });
+      for (let i = 0; i < 6; i++) esperar(i * 0.1, () => nube(mu.raiz.position.clone().setY(0.2).add(new THREE.Vector3(rand(-0.6, 0.6), 0, rand(-0.4, 0.5))), 0.9, 1.2));
+    }
+    for (const e of EQUIPOS) ocultarCuenta(e);
+    estado.ronda++;
+    $('#ronda').textContent = `Ronda ${estado.ronda}`;
+    pintarVidas();
+    esperar(0.9, () => { estado.fase = 'jugando'; });
+  });
+}
+function viejoAlguno() { return EQUIPOS.some((e) => munecos[e]); }
+
+function pintarMarcador(quien) {
+  const m = B().marcador;
+  for (const e of EQUIPOS) {
+    const el = $(`#pts-${e}`);
+    el.textContent = m[e] || 0;
+    if (quien === e) { el.classList.remove('sube'); void el.offsetWidth; el.classList.add('sube'); }
+  }
+}
+let guardando = Promise.resolve();
+function guardarMarcador() {
+  const marcador = { ...B().marcador };
+  guardando = guardando.then(async () => {
+    try {
+      const actual = await (await fetch('/api/config', { cache: 'no-store' })).json();
+      await fetch('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...actual, batalla: { ...(actual.batalla || {}), marcador } }) });
+    } catch { /* sin servidor: solo en esta sesión */ }
+  });
+}
+
+// ---------------------------------------------------------------------
+//  Regalos
+// ---------------------------------------------------------------------
+let imagenesRegalos = {};
+async function cargarImagenesRegalos() {
+  try { const r = await fetch('/api/imagenes-regalos', { cache: 'no-store' }); if (r.ok) { imagenesRegalos = await r.json() || {}; pintarLeyenda(); } } catch { /* emojis */ }
+}
+function imagenRegalo(clave, r = {}) {
+  const url = imagenesRegalos[String(clave).toLowerCase()] || (r.id && imagenesRegalos['id:' + r.id]);
+  if (typeof url === 'string' && url.startsWith('https://')) return url;
+  if (r.img && /^https:\/\/[a-z0-9.-]+\.tiktokcdn(-[a-z]+)?\.com\//.test(r.img)) return r.img;
+  return r.img && /^[a-z0-9-]+$/.test(r.img) ? `/assets/regalos/${r.img}.png` : null;
+}
+function icono(clave, r) {
+  const url = imagenRegalo(clave, r);
+  const emoji = esc(r.emoji || '🎁');
+  return url ? `<img src="${esc(url)}" alt="${emoji}" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'emoji',textContent:${esc(JSON.stringify(r.emoji || '🎁'))}}))">` : `<span class="emoji">${emoji}</span>`;
+}
+function pintarLeyenda() {
+  const cols = { rojo: [], azul: [] };
+  for (const [clave, r] of Object.entries(B().regalos || {})) {
+    const a = ACCIONES[r.accion];
+    if (!a || !cols[r.equipo]) continue;
+    cols[r.equipo].push({ v: Number(r.valor) || 0, html: `<div class="regalo-item"><div class="ico">${icono(clave, r)}${r.valor ? `<span class="monedas">${r.valor}</span>` : ''}</div><div class="efecto contorno">${esc(a.efecto(Number(r.cantidad) || 1))}</div></div>` });
+  }
+  for (const e of EQUIPOS) $(`#leyenda-${e}`).innerHTML = cols[e].sort((x, y) => x.v - y.v).slice(0, 8).map((c) => c.html).join('');
+  ajustarHud();
+}
+function pintarRanking() {
+  for (const e of EQUIPOS) {
+    const lista = [...ranking[e].entries()].sort((a, b) => b[1] - a[1]).slice(0, 3);
+    const el = $(`#rank-${e}`);
+    el.classList.toggle('con', lista.length > 0);
+    el.querySelector('ol').innerHTML = lista.map(([u, v], i) => `<li><span>${['🥇', '🥈', '🥉'][i]} ${esc(u)}</span><span class="m">${v}</span></li>`).join('');
+  }
+}
+function popup(html, equipo, grande, clave) {
+  const cont = $('#popups');
+  const viejo = clave && [...cont.children].find((x) => x.dataset.clave === clave && !x.classList.contains('sale'));
+  if (viejo) {
+    viejo.innerHTML = html;
+    viejo.classList.remove('suma'); void viejo.offsetWidth; viejo.classList.add('suma');
+    clearTimeout(viejo._t);
+    viejo._t = setTimeout(() => { viejo.classList.add('sale'); setTimeout(() => viejo.remove(), 400); }, grande ? 2800 : 1900);
+    return;
+  }
+  const el = document.createElement('div');
+  if (clave) el.dataset.clave = clave;
+  el.className = `popup contorno ${equipo}${grande ? ' grande' : ''}`;
+  el.innerHTML = html;
+  cont.prepend(el);
+  while (cont.children.length > 3) cont.lastChild.remove();
+  el._t = setTimeout(() => { el.classList.add('sale'); setTimeout(() => el.remove(), 400); }, grande ? 2800 : 1700);
+}
+const combos = new Map(); // usuario+regalo -> { total, reps, t } para juntar los avisos de un combo
+
+// m = { equipo, accion, cantidad, repeticiones, usuario, clave, regalo, valor }
+function recibirRegalo(m) {
+  const a = ACCIONES[m.accion];
+  if (!a || !EQUIPOS.includes(m.equipo)) return;
+  const usuario = m.usuario || 'Anónimo';
+  const reps = Math.max(1, Math.min(Number(m.repeticiones) || 1, 200));
+  const cantidad = Math.max(1, Number(m.cantidad) || 1);
+  const total = m.accion === 'win_mas' || m.accion === 'win_menos' ? Math.min(cantidad * reps, 9999)
+    : m.accion === 'bola' || m.accion === 'reparar' || m.accion === 'escudo' ? cantidad * reps : cantidad;
+  if (m.valor > 0) { ranking[m.equipo].set(usuario, (ranking[m.equipo].get(usuario) || 0) + m.valor); pintarRanking(); }
+  const r = (m.clave && B().regalos[m.clave]) || {};
+  // el combo de un mismo usuario y regalo suma en el mismo aviso (llegan toque a toque)
+  const kc = `${m.equipo}|${usuario}|${m.clave || m.regalo}|${m.accion}`;
+  const ahora = performance.now();
+  let co = combos.get(kc);
+  if (!co || ahora - co.t > 2500 || m.accion === 'bolazo' || m.accion === 'avalancha') co = { total: 0, reps: 0 };
+  co.total += total; co.reps += reps; co.t = ahora;
+  combos.set(kc, co);
+  if (combos.size > 200) for (const [k, v] of combos) if (ahora - v.t > 5000) combos.delete(k);
+  popup(`<span class="icono">${icono(m.clave || '', { ...r, emoji: m.emoji || r.emoji })}</span><span class="txt">${a.texto(esc(usuario), co.total)}<span class="regalo">${esc(m.regalo || r.nombre || '')}${co.reps > 1 ? ' ×' + co.reps : ''}</span></span>`, m.equipo, m.accion === 'bolazo' || m.accion === 'avalancha', kc);
+  // victorias: cuentan siempre, también entre rondas
+  if (m.accion === 'win_mas' || m.accion === 'win_menos') {
+    const mk = { ...B().marcador };
+    mk[m.equipo] = Math.max(0, (mk[m.equipo] || 0) + (m.accion === 'win_mas' ? total : -total));
+    B().marcador = mk;
+    guardarMarcador();
+    pintarMarcador(m.accion === 'win_mas' ? m.equipo : null);
+    sonidos.play(m.accion === 'win_mas' ? 'punto' : 'hielo');
+    return;
+  }
+  if (estado.fase !== 'jugando') return;
+  switch (m.accion) {
+    case 'bola': encolarBolas(m.equipo, total); break;
+    case 'reparar': reparar(m.equipo, total); break;
+    case 'escudo': ponerEscudo(m.equipo, Math.min(total, 120)); break;
+    case 'bolazo': for (let i = 0; i < Math.min(reps, 5); i++) esperar(i * 0.6, () => bolazo(m.equipo, cantidad)); break;
+    case 'avalancha': for (let i = 0; i < Math.min(reps, 3); i++) esperar(i * 2, () => avalancha(m.equipo, cantidad)); break;
+  }
+}
+// las teclas de prueba usan el regalo configurado para esa acción y equipo
+function regaloDePrueba(equipo, accion, usuario) {
+  const par = Object.entries(B().regalos).find(([, r]) => r.equipo === equipo && r.accion === accion);
+  const [clave, r] = par || ['', { cantidad: accion === 'bola' ? 1 : accion === 'reparar' ? 10 : accion === 'escudo' ? 10 : accion === 'bolazo' ? 15 : 50 }];
+  recibirRegalo({ equipo, accion, cantidad: r.cantidad, repeticiones: 1, usuario, clave, regalo: r.nombre || clave, emoji: r.emoji, valor: Number(r.valor) || 1 });
+}
+
+// ---------------------------------------------------------------------
+//  Conexión con la app
+// ---------------------------------------------------------------------
+async function cargarConfig() {
+  try { const r = await fetch('/api/config', { cache: 'no-store' }); if (r.ok) aplicarConfig(await r.json()); } catch { /* valores por defecto */ }
+}
+function conectar() {
+  if (!location.protocol.startsWith('http')) return;
+  let ws;
+  try { ws = new WebSocket(`ws://${location.host}/ws`); } catch { return; }
+  ws.onmessage = (e) => {
+    let m; try { m = JSON.parse(e.data); } catch { return; }
+    if (m.tipo === 'batalla') recibirRegalo(m);
+    else if (m.tipo === 'control' && m.orden === 'reiniciar') reiniciarTodo();
+    else if (m.tipo === 'config') cargarConfig();
+    else if (m.tipo === 'imagenes_regalos') cargarImagenesRegalos();
+  };
+  ws.onclose = () => setTimeout(conectar, 1500);
+  ws.onerror = () => {};
+}
+function reiniciarTodo() {
+  if (estado.fase === 'cargando') return;
+  estado.ronda = 0;
+  ranking.rojo.clear(); ranking.azul.clear(); pintarRanking();
+  nuevaRonda();
+}
+
+// ---------------------------------------------------------------------
+//  Teclado (pruebas sin directo)
+// ---------------------------------------------------------------------
+const NOMBRES_PRUEBA = ['Pepe_23', 'LaMari_08', 'xX_Dani_Xx', 'Lucia.bcn', 'ElTito99', 'Manue_Flo', 'saraa_mx', 'Javi_Gamer', 'NachoNoche', 'Valen_ar'];
+const TECLAS = {
+  Digit1: ['rojo', 'bola'], Digit2: ['azul', 'bola'],
+  Digit3: ['rojo', 'bola5'], Digit4: ['azul', 'bola5'],
+  Digit5: ['rojo', 'reparar'], Digit6: ['azul', 'reparar'],
+  Digit7: ['rojo', 'bolazo'], Digit8: ['azul', 'bolazo'],
+  Digit9: ['rojo', 'escudo'], Digit0: ['azul', 'escudo'],
+  KeyZ: ['rojo', 'avalancha'], KeyX: ['azul', 'avalancha'],
+};
+addEventListener('keydown', (e) => {
+  sonidos.iniciar();
+  const t = TECLAS[e.code] || TECLAS[e.code.replace('Numpad', 'Digit')];
+  if (t) {
+    const [eq, acc] = t;
+    if (acc === 'bola5') { const r = Object.entries(B().regalos).find(([, x]) => x.equipo === eq && x.accion === 'bola' && Number(x.cantidad) > 1); if (r) recibirRegalo({ equipo: eq, accion: 'bola', cantidad: r[1].cantidad, usuario: elegir(NOMBRES_PRUEBA), clave: r[0], regalo: r[1].nombre, valor: r[1].valor }); else recibirRegalo({ equipo: eq, accion: 'bola', cantidad: 5, usuario: elegir(NOMBRES_PRUEBA), valor: 5 }); }
+    else regaloDePrueba(eq, acc, elegir(NOMBRES_PRUEBA));
+  } else if (e.code === 'KeyR') reiniciarTodo();
+  else if (e.code === 'KeyP') { estado.pausa = !estado.pausa; pintarMenu(); }
+  else if (e.code === 'KeyH') $('#teclas').classList.toggle('oculto');
+});
+
+// ---------------------------------------------------------------------
+//  Menú (Esc): marcador, partida, pantalla y pruebas. El juego NO se para.
+// ---------------------------------------------------------------------
+const menuAbierto = () => !$('#menu').classList.contains('oculto');
+function abrirMenu() { pintarMenu(); $('#menu').classList.remove('oculto'); }
+function cerrarMenu() { $('#menu').classList.add('oculto'); }
+addEventListener('keydown', (e) => {
+  if (e.code !== 'Escape' || e.repeat || window.__movEditando) return;
+  e.preventDefault();
+  if (menuAbierto()) cerrarMenu(); else abrirMenu();
+}, true);
+$('#m-cerrar').onclick = cerrarMenu;
+$('#menu').addEventListener('pointerdown', (e) => { if (e.target.id === 'menu') cerrarMenu(); });
+$$('.m-pestanas button').forEach((b) => {
+  b.onclick = () => {
+    $$('.m-pestanas button').forEach((x) => x.classList.toggle('activa', x === b));
+    $$('.m-sec').forEach((s) => s.classList.toggle('activa', s.dataset.tab === b.dataset.tab));
+  };
+});
+function pintarMenu() {
+  const m = B().marcador;
+  $('#m-win-rojo').textContent = m.rojo || 0;
+  $('#m-win-azul').textContent = m.azul || 0;
+  for (const k of ['vida', 'dano_bola', 'cuenta_atras', 'reinicio_segundos']) $('#m-' + k).textContent = B()[k] ?? POR_DEFECTO[k];
+  $('#m-pausa').textContent = estado.pausa ? '▶ Seguir' : '⏸ Pausar';
+  $$('#m-calidad button').forEach((b) => b.classList.toggle('activa', b.dataset.cal === (CFG.calidad || 'auto')));
+  const vol = CFG.sonido?.volumen ?? 0.7;
+  $('#m-volumen').value = vol; $('#m-volumen-v').textContent = Math.round(vol * 100) + '%';
+  $('#m-hud').checked = B().ver_regalos !== false;
+  $('#m-ranking').checked = B().ver_ranking !== false;
+  $('#m-pruebas').innerHTML = EQUIPOS.map((e) => `<div class="m-equipo ${e}"><div class="m-grupo">${e === 'rojo' ? '🔴 Equipo rojo' : '🔵 Equipo azul'}</div>${
+    Object.entries(B().regalos || {}).filter(([, r]) => r.equipo === e && ACCIONES[r.accion]).sort(([, a], [, b]) => (a.valor || 0) - (b.valor || 0))
+      .map(([clave, r]) => `<button class="m-prueba" data-clave="${esc(clave)}"><span class="i">${icono(clave, r)}</span><span>${esc(ACCIONES[r.accion].efecto(Number(r.cantidad) || 1))}</span></button>`).join('')
+  }</div>`).join('');
+  $$('#m-pruebas .m-prueba').forEach((b) => {
+    b.onclick = () => {
+      const r = B().regalos[b.dataset.clave];
+      sonidos.iniciar();
+      recibirRegalo({ equipo: r.equipo, accion: r.accion, cantidad: r.cantidad, repeticiones: 1, usuario: elegir(NOMBRES_PRUEBA), clave: b.dataset.clave, regalo: r.nombre || b.dataset.clave, emoji: r.emoji, valor: Number(r.valor) || 1 });
+    };
+  });
+}
+// guarda en la configuración de la app (y la app y el juego se enteran)
+let guardandoMenu = Promise.resolve();
+function guardarDesdeMenu(cambiosBatalla = {}, cambiosRaiz = {}) {
+  guardandoMenu = guardandoMenu.then(async () => {
+    try {
+      const actual = await (await fetch('/api/config', { cache: 'no-store' })).json();
+      await fetch('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...actual, ...cambiosRaiz, batalla: { ...(actual.batalla || {}), ...cambiosBatalla } }) });
+    } catch { /* sin servidor: solo en esta sesión */ }
+  });
+}
+$$('#menu [data-win]').forEach((b) => {
+  b.onclick = () => {
+    const e = b.dataset.win, mk = { ...B().marcador };
+    mk[e] = Math.max(0, (mk[e] || 0) + Number(b.dataset.d));
+    B().marcador = mk;
+    pintarMarcador(Number(b.dataset.d) > 0 ? e : null);
+    guardarMarcador();
+    pintarMenu();
+  };
+});
+$('#m-win-cero').onclick = () => { B().marcador = { rojo: 0, azul: 0 }; pintarMarcador(); guardarMarcador(); pintarMenu(); };
+const LIMITES = { vida: [10, 10000], dano_bola: [0.5, 100], cuenta_atras: [0, 120], reinicio_segundos: [4, 60] };
+$$('#menu [data-num]').forEach((b) => {
+  b.onclick = () => {
+    const k = b.dataset.num, [min, max] = LIMITES[k];
+    const v = Math.round(Math.min(max, Math.max(min, Number(B()[k] ?? POR_DEFECTO[k]) + Number(b.dataset.d))) * 10) / 10;
+    B()[k] = v;
+    pintarMenu();
+    guardarDesdeMenu({ [k]: v });
+  };
+});
+$('#m-ronda').onclick = () => { if (estado.fase === 'jugando' || estado.fase === 'fin') { estado.fase = 'fin'; nuevaRonda(); } };
+$('#m-reset').onclick = () => { reiniciarTodo(); };
+$('#m-pausa').onclick = () => { estado.pausa = !estado.pausa; pintarMenu(); };
+$$('#m-calidad button').forEach((b) => { b.onclick = () => { CFG.calidad = b.dataset.cal; aplicarCalidad(); pintarMenu(); guardarDesdeMenu({}, { calidad: b.dataset.cal }); }; });
+$('#m-volumen').oninput = (e) => {
+  const v = Number(e.target.value);
+  CFG.sonido = { ...(CFG.sonido || {}), volumen: v };
+  sonidos.configurar(CFG);
+  $('#m-volumen-v').textContent = Math.round(v * 100) + '%';
+};
+$('#m-volumen').onchange = () => guardarDesdeMenu({}, { sonido: CFG.sonido });
+$('#m-hud').onchange = (e) => { B().ver_regalos = e.target.checked; aplicarVisibles(); guardarDesdeMenu({ ver_regalos: e.target.checked }); };
+$('#m-ranking').onchange = (e) => { B().ver_ranking = e.target.checked; aplicarVisibles(); guardarDesdeMenu({ ver_ranking: e.target.checked }); };
+function aplicarVisibles() {
+  for (const e of EQUIPOS) {
+    $(`#leyenda-${e}`).classList.toggle('oculto', B().ver_regalos === false);
+    $(`#rank-${e}`).classList.toggle('oculto', B().ver_ranking === false);
+  }
+}
+$('#teclas').innerHTML = [
+  ['1 / 2', 'Bola rojo / azul'], ['3 / 4', 'Varias bolas'], ['5 / 6', 'Reparar'], ['7 / 8', 'Bola gigante'], ['9 / 0', 'Escudo'], ['Z / X', 'Avalancha'], ['R', 'Empezar de cero'], ['Esc', 'Menú'], ['H', 'Ocultar esta ayuda'],
+].map(([t, d]) => `<div><b>${t}</b>${d}</div>`).join('');
+addEventListener('pointerdown', () => { sonidos.iniciar(); $('#aviso-sonido').classList.add('oculto'); });
+$('#aviso-sonido').onclick = () => { sonidos.iniciar(); $('#aviso-sonido').classList.add('oculto'); };
+
+// ---------------------------------------------------------------------
+//  Calidad, cámara y bucle
+// ---------------------------------------------------------------------
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const gtao = new GTAOPass(scene, camera, 2, 2);
+gtao.updateGtaoMaterial({ radius: 0.18, distanceExponent: 1.4, thickness: 1.2, scale: 1.1, samples: 12 });
+gtao.blendIntensity = 0.8;
+{ const orig = gtao._overrideVisibility.bind(gtao); gtao._overrideVisibility = function () { orig(); scene.traverse((o) => { if (o.visible && (o.isSprite || (o.isMesh && o.material && o.material.transparent))) { o.visible = false; this._visibilityCache.push(o); } }); }; }
+composer.addPass(gtao);
+const bloom = new UnrealBloomPass(new THREE.Vector2(2, 2), 0.14, 0.4, 0.95);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+
+let nivel = 'alta';
+function aplicarCalidad() {
+  const pedida = CFG.calidad || 'auto';
+  nivel = pedida === 'auto' ? (nivelAuto || 'alta') : pedida;
+  const pr = { alta: Math.min(2, devicePixelRatio), media: 1, baja: 0.75 }[nivel] || 1;
+  renderer.setPixelRatio(pr);
+  composer.setPixelRatio(pr);
+  renderer.shadowMap.enabled = nivel !== 'baja';
+  sol.shadow.mapSize.setScalar(nivel === 'alta' ? 2048 : 1024);
+  if (sol.shadow.map) { sol.shadow.map.dispose(); sol.shadow.map = null; }
+  gtao.enabled = nivel === 'alta';
+  scene.traverse((o) => { if (o.userData.pelo) o.visible = nivel !== 'baja'; });
+  ajustar();
+}
+// automática: si va lento, baja la calidad sola
+let nivelAuto = null, fpsT = 0, fpsN = 0;
+function medirFps(dt) {
+  if ((CFG.calidad || 'auto') !== 'auto' || estado.fase === 'cargando') return;
+  fpsT += dt; fpsN++;
+  if (fpsT < 4) return;
+  const fps = fpsN / fpsT; fpsT = 0; fpsN = 0;
+  if (fps < 38 && nivel !== 'baja') { nivelAuto = nivel === 'alta' ? 'media' : 'baja'; aplicarCalidad(); }
+}
+
+function ajustar() {
+  const w = innerWidth, h = innerHeight;
+  renderer.setSize(w, h, false);
+  composer.setSize(w, h);
+  camera.aspect = w / h;
+  // que quepan los dos muñecos, con sitio arriba para el marcador y a los lados para los regalos
+  const vertical = camera.aspect < 1;
+  // cuanto más cuadrada la ventana (4:5, 1:1), más se aleja la cámara para dejar sitio a los regalos de los lados
+  const anchoMitad = 1.78 + Math.min(1.1, Math.max(0, camera.aspect - 0.6) * 2.4), altoMitad = vertical ? 1.45 : 2.05;
+  camera.fov = 34;
+  const tv = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  const d = Math.max(altoMitad / tv, anchoMitad / (tv * camera.aspect));
+  camera.position.set(0, vertical ? 1.25 : 1.35, d);
+  camera.lookAt(0, vertical ? 0.95 + d * tv * 0.3 : 1.45, 0);
+  camera.updateProjectionMatrix();
+  baseCamara.copy(camera.position);
+  baseMira.copy(camera.quaternion);
+  ajustarHud();
+}
+const baseCamara = new THREE.Vector3(), baseMira = new THREE.Quaternion();
+function ajustarHud() {
+  // regalos más pequeños si no caben
+  // y que la columna de regalos no baje hasta los muñecos: como mucho hasta el 58% de la altura
+  for (const e of EQUIPOS) {
+    const l = $(`#leyenda-${e}`); if (!l) continue;
+    l.style.transform = '';
+    const r = l.getBoundingClientRect();
+    const k = Math.min(1, innerHeight / 900 + 0.25, r.height ? (innerHeight * 0.58 - r.top) / r.height : 1);
+    l.style.transform = k < 1 ? `scale(${Math.max(0.45, k)})` : '';
+  }
+}
+addEventListener('resize', ajustar);
+
+function tambalear(mu, dt) {
+  // muelle: vuelve a su sitio
+  mu.tambV.x += -mu.tamb.x * 60 * dt - mu.tambV.x * 6 * dt;
+  mu.tambV.y += -mu.tamb.y * 60 * dt - mu.tambV.y * 6 * dt;
+  mu.tamb.x += mu.tambV.x * dt; mu.tamb.y += mu.tambV.y * dt;
+  mu.cuerpo.rotation.x = mu.tamb.x * 0.12;
+  mu.cuerpo.rotation.z = mu.tamb.y * 0.12;
+  // respira un poco (está vivo)
+  if (mu.vivo) mu.cabeza.rotation.z = Math.sin(reloj * 1.3 + (mu.equipo === 'rojo' ? 0 : 2)) * 0.02;
+  if (mu.escudo.visible) {
+    mu.escudo.material.uniforms.uT.value = reloj;
+    mu.escudo.material.uniforms.uGolpe.value *= Math.pow(0.02, dt);
+    if (mu.escudoHasta && reloj > mu.escudoHasta) quitarEscudo(mu);
+  }
+}
+
+let ultimo = performance.now();
+function bucle(ahora) {
+  requestAnimationFrame(bucle);
+  let dt = Math.min(0.05, (ahora - ultimo) / 1000);
+  ultimo = ahora;
+  if (estado.pausa) dt = 0;
+  reloj += dt;
+  for (let i = anims.length - 1; i >= 0; i--) {
+    const a = anims[i];
+    a.t += dt;
+    const k = Math.min(1, a.t / a.dur);
+    a.fn(k);
+    if (k >= 1) { anims.splice(i, 1); a.fin?.(); }
+  }
+  for (const e of EQUIPOS) {
+    const mu = munecos[e]; if (!mu) continue;
+    actualizarLanzador(mu, dt);
+    tambalear(mu, dt);
+    moverSueltos(mu, dt);
+  }
+  actualizarCuenta(dt);
+  moverProyectiles(dt);
+  moverTrozos(dt);
+  moverNubes(dt);
+  moverCopos(dt);
+  moverNubesCielo(dt);
+  ondearBanderas();
+  moverEtiquetas(dt);
+  // temblor de cámara y vaivén suave
+  temblor *= Math.pow(0.03, dt);
+  camera.position.copy(baseCamara).add(_v.set(Math.sin(reloj * 0.3) * 0.05 + rand(-1, 1) * temblor, rand(-1, 1) * temblor, 0));
+  camera.quaternion.copy(baseMira);
+  medirFps(dt);
+  composer.render();
+}
+
+// ---------------------------------------------------------------------
+//  Arranque
+// ---------------------------------------------------------------------
+(async () => {
+  crearLuna();
+  ajustar();
+  aplicarConfig(CFG);
+  await Promise.all([cargarConfig(), cargarModelo()]);
+  $('#carga-barra').style.width = '85%';
+  for (const e of EQUIPOS) munecos[e] = crearMuneco(e);
+  aplicarCalidad();
+  pintarVidas();
+  pintarMarcador();
+  pintarRanking();
+  cargarImagenesRegalos();
+  conectar();
+  requestAnimationFrame(bucle);
+  // compila los shaders antes de quitar la pantalla de carga
+  await renderer.compileAsync?.(scene, camera).catch(() => {});
+  for (let i = 0; i < 4; i++) await new Promise((r) => requestAnimationFrame(r));
+  $('#carga-barra').style.width = '100%';
+  $('#carga').classList.add('fuera');
+  setTimeout(() => $('#carga')?.remove(), 800);
+  estado.fase = 'jugando';
+  if (location.search.includes('prueba')) { $('#teclas').classList.remove('oculto'); setTimeout(() => $('#teclas').classList.add('oculto'), 15000); }
+  if (sonidos.iniciar() !== 'running') $('#aviso-sonido').classList.remove('oculto');
+  window.listo = true;
+  window.__batalla = { munecos, recibirRegalo, regaloDePrueba, estado, danar, camera, foto: (q = 0.88) => { composer.render(); return renderer.domElement.toDataURL('image/jpeg', q); } };
+})();
+
+// ---------- Mover y cambiar el tamaño de los carteles (menú · Pantalla) ----------
+var editorOverlays = crearEditorOverlays({ juego: 'batalla', piezas: [
+  { sel: '#marcador', nombre: 'Marcador' }, { sel: '#barras', nombre: 'Vidas' }, { sel: '#ronda', nombre: 'Ronda' }, { sel: '#sello', nombre: 'TikJaleo' },
+  { sel: '#leyenda-rojo', nombre: 'Regalos rojo' }, { sel: '#leyenda-azul', nombre: 'Regalos azul' },
+  { sel: '#rank-rojo', nombre: 'Ranking rojo', clase: 'con' }, { sel: '#rank-azul', nombre: 'Ranking azul', clase: 'con' },
+  { sel: '#popups', nombre: 'Avisos de regalos' },
+] });
+editorOverlays.aplicar(CFG?.overlays?.batalla);
+$('#m-mover').onclick = () => { cerrarMenu(); editorOverlays.abrir(); };

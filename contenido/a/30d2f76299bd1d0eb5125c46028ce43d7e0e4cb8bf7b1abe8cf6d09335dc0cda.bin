@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TikJaleo</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <!-- Versión bloqueada por el servidor: hay que actualizar para seguir usando la app -->
+  <div id="obligatoria" class="oculto">
+    <div class="obl-caja">
+      <div class="obl-icono">⬇️</div>
+      <h2>Hay una actualización obligatoria</h2>
+      <p>Para seguir usando TikJaleo tienes que instalar la versión nueva<span id="obl-version"></span>. Trae arreglos importantes (como la conexión a los directos) y novedades.</p>
+      <p class="obl-estado" id="obl-estado">Buscando la versión nueva…</p>
+      <button class="pri" id="obl-btn">Actualizar ahora</button>
+      <p class="nota">Si no se actualiza sola, descárgala en <b>tikjaleo.com</b> e instálala encima.</p>
+    </div>
+  </div>
+  <!-- Guía de bienvenida (solo la primera vez; se salta con un clic) -->
+  <div id="guia" class="oculto">
+    <div class="guia-caja">
+      <button class="guia-saltar" id="guia-saltar" title="Cerrar la guía">Saltar guía ✕</button>
+      <div class="guia-pasos" id="guia-pasos">
+        <section class="guia-paso" data-ir="">
+          <div class="guia-icono">🎄</div>
+          <h2>¡Bienvenido a TikJaleo!</h2>
+          <p>En 3 pasos tienes el juego en tu directo. Si ya sabes cómo va, pulsa <b>Saltar guía</b>.</p>
+        </section>
+        <section class="guia-paso" data-ir="regalos">
+          <div class="guia-icono">⚙️</div>
+          <h2>1. Configura el juego</h2>
+          <p>Elige qué hace cada regalo, los likes y los seguidores, y la <b>forma de la ventana</b>: si tienes la cámara arriba, elige <b>4:5</b> para que encaje sin bordes negros.</p>
+        </section>
+        <section class="guia-paso" data-ir="juegos">
+          <div class="guia-icono">▶️</div>
+          <h2>2. Ábrelo y añádelo al directo</h2>
+          <p>Pulsa <b>▶ Jugar</b>. En <b>TikTok LIVE Studio</b>: Añadir fuente → <i>Captura de ventana</i> → «Decora el árbol». En <b>OBS</b> es igual.</p>
+        </section>
+        <section class="guia-paso" data-ir="tiktok">
+          <div class="guia-icono">📡</div>
+          <h2>3. Conecta tu TikTok</h2>
+          <p>Cuando ya estés en directo, escribe tu usuario y pulsa <b>Conectar</b>. A partir de ahí los regalos mueven el juego solos.</p>
+        </section>
+      </div>
+      <div class="guia-puntos" id="guia-puntos"></div>
+      <div class="guia-pie">
+        <button class="sec" id="guia-atras">← Atrás</button>
+        <button class="sec oculto" id="guia-ir">Llévame ahí</button>
+        <button class="pri" id="guia-siguiente">Siguiente →</button>
+      </div>
+    </div>
+  </div>
+  <nav id="menu">
+    <div class="logo"><img src="logo.svg" alt=""><b>Tik<span>Jaleo</span></b></div>
+    <div class="titulo-menu">JUEGOS</div>
+    <button class="item activo" data-seccion="juegos">🎄 Juegos</button>
+    <div class="titulo-menu">DIRECTO</div>
+    <button class="item" data-seccion="tiktok">📡 Conectar TikTok</button>
+    <button class="item" data-seccion="regalos">🎄 Configurar árbol</button>
+    <button class="item" data-seccion="batalla">⛄ Configurar batalla</button>
+    <button class="item" data-seccion="prueba">🧪 Modo prueba</button>
+    <div class="titulo-menu">CUENTA</div>
+    <button class="item" data-seccion="suscripcion">🔑 Suscripción y ayuda</button>
+    <div class="pie tarjeta-menu">
+      <div id="version-menu" class="version-menu"></div>
+      <div id="mini-tiktok"><span class="punto"></span> <span class="txt">TikTok sin conectar</span></div>
+    </div>
+  </nav>
+
+  <main>
+    <!-- ================= JUEGOS ================= -->
+    <section id="juegos" class="seccion activa">
+      <h1>Tus juegos</h1>
+      <div class="caja aviso-renovacion oculto" id="aviso-renovacion">
+        <div class="candado" id="av-ren-icono">💳</div>
+        <div><b id="av-ren-titulo">Próximo cobro</b><p id="av-ren-texto"></p></div>
+        <button class="sec" id="av-ren-btn">Ver mi suscripción</button>
+      </div>
+      <div class="caja aviso-bloqueo">
+        <div class="candado">🔒</div>
+        <div>
+          <b>Tu cuenta aún no está activa</b>
+          <p>Puedes ver toda la app, pero para jugar necesitas un plan o un código de prueba.</p>
+        </div>
+        <button class="pri" id="aviso-bloqueo-btn">Activar mi cuenta</button>
+      </div>
+      <div class="rejilla">
+        <article class="juego">
+          <div class="portada arbol"></div>
+          <div class="cuerpo">
+            <h2>Decora el árbol</h2>
+            <p>Recorre el salón en primera persona y decora el árbol. Los regalos baratos te ayudan; los caros sueltan un gato, cortan la luz, hacen crecer el árbol o lo tiran al suelo.</p>
+            <div class="enlace-obs">
+              <code id="url-juego"></code>
+              <button class="sec" id="copiar">Copiar enlace</button>
+            </div>
+            <div class="fila">
+              <button class="pri" id="vista-previa">▶ Jugar</button>
+              <button class="sec" id="configurar-juego">⚙️ Configurar</button>
+            </div>
+          </div>
+        </article>
+        <article class="juego">
+          <div class="portada batalla"><span class="etiqueta-prueba">🧪 En fase de prueba</span></div>
+          <div class="cuerpo">
+            <h2>Batalla de muñecos</h2>
+            <p>Equipo rojo contra equipo azul. Cada regalo es de un equipo: lanza bolas de nieve, repara su muñeco, pone un escudo de hielo o suelta una avalancha. El muñeco que se derrumba pierde y el otro equipo suma un punto.</p>
+            <div class="enlace-obs">
+              <code id="url-batalla"></code>
+              <button class="sec" id="copiar-batalla">Copiar enlace</button>
+            </div>
+            <div class="fila">
+              <button class="pri" id="jugar-batalla">▶ Jugar</button>
+              <button class="sec" id="configurar-batalla">⚙️ Configurar</button>
+            </div>
+          </div>
+        </article>
+        <article class="juego">
+          <div class="portada yeti"><span class="etiqueta-prueba">🧪 En fase de prueba</span></div>
+          <div class="cuerpo">
+            <h2>La noche del yeti</h2>
+            <p>Un yeti gigante destroza el pueblo. Tú le tiras bolas de nieve para derribarlo; los villanos le curan con regalos y los héroes te ayudan con bolazos y avalanchas. Cuando cae tiene 30 segundos de agonía: si nadie le cura, sumas una win.</p>
+            <div class="enlace-obs">
+              <code id="url-yeti"></code>
+              <button class="sec" id="copiar-yeti">Copiar enlace</button>
+            </div>
+            <div class="fila">
+              <button class="pri" id="jugar-yeti">▶ Jugar</button>
+            </div>
+          </div>
+        </article>
+        <article class="juego proximamente">          <div class="portada">?</div>
+          <div class="cuerpo">
+            <h2>Próximamente</h2>
+            <p>Nuevos juegos se añaden a tu suscripción automáticamente.</p>
+          </div>
+        </article>
+      </div>
+
+      <div class="caja ayuda">
+        <h3>Cómo añadirlo a tu directo</h3>
+        <ol>
+          <li>Antes de jugar, pulsa <b>⚙️ Configurar</b> para elegir qué hace cada regalo, los likes, los seguidores y la forma de la ventana.</li>
+          <li>Pulsa <b>▶ Jugar</b>: se abre la ventana del juego. Ahí te mueves con <b>WASD</b>, miras con el <b>ratón</b> y cuelgas bolas con <b>clic</b>.</li>
+          <li><b>TikTok LIVE Studio:</b> Añadir fuente → <i>Captura de ventana</i> → elige «Decora el árbol».</li>
+          <li><b>OBS:</b> Fuentes → + → <i>Captura de ventana</i> → elige «Decora el árbol». Para el sonido: <i>Captura de audio de aplicación</i>.</li>
+          <li>Ve a <b>Conectar TikTok</b> una vez hayas empezado el directo.</li>
+        </ol>
+        <p class="nota">¿Prefieres no moverte? Añade el enlace de arriba como fuente de <i>Navegador/Enlace</i> (1080 × 1920): la cámara queda fija frente al árbol y el árbol se decora solo.</p>
+      </div>
+    </section>
+
+    <!-- ================= TIKTOK ================= -->
+    <section id="tiktok" class="seccion">
+      <h1>Conectar con tu directo</h1>
+      <div class="caja">
+        <label class="campo">Tu usuario de TikTok
+          <input id="tt-usuario" placeholder="@tuusuario">
+        </label>
+        <label class="campo">Clave de Euler Stream (opcional)
+          <input id="tt-clave" placeholder="Déjalo vacío si conecta bien" autocomplete="off" spellcheck="false">
+        </label>
+        <div class="fila">
+          <button class="pri" id="tt-conectar">Conectar</button>
+          <button class="sec" id="tt-desconectar">Desconectar</button>
+        </div>
+        <div id="tt-estado" class="estado desconectado"><span class="punto"></span> <span class="txt">Sin conectar</span></div>
+        <p class="nota">Primero empieza el directo en TikTok y luego pulsa Conectar. Si se corta, la app reintenta sola.</p>
+        <p class="nota">La conexión usa un servicio gratuito (Euler Stream) que limita cuántas veces se puede conectar. Si te sale un error de límite, crea una clave gratis en <b>eulerstream.com</b> y pégala arriba.</p>
+      </div>
+      <div class="caja">
+        <h3>Regalos recibidos sin configurar</h3>
+        <p class="nota">Si alguien manda un regalo que no está en tu lista, aparece aquí para que lo añadas con un clic.</p>
+        <ul id="sin-configurar" class="lista-sin"><li class="vacio">Ninguno todavía</li></ul>
+      </div>
+    </section>
+
+    <!-- ================= REGALOS ================= -->
+    <section id="regalos" class="seccion">
+      <div class="cabecera-config">
+        <button class="sec" id="volver-juegos">← Tus juegos</button>
+        <h1>Configurar · Decora el árbol</h1>
+        <button class="pri" id="jugar-config">▶ Jugar</button>
+      </div>
+      <div class="caja">
+        <h3>🖥️ Ventana del juego</h3>
+        <p class="nota">Elige la forma de la ventana para que encaje en tu directo. Si tienes la cámara arriba, el hueco que queda debajo es más ancho: elige <b>4:5</b> o <b>1:1</b>. El juego llena toda la ventana, sin bordes negros ni recortes. También puedes estirar la ventana con el ratón.</p>
+        <div class="formatos" id="formatos">
+          <button class="formato" data-formato="9:16"><span class="f-caja" style="aspect-ratio:9/16"></span><b>9:16</b><small>Pantalla completa</small></button>
+          <button class="formato" data-formato="3:4"><span class="f-caja" style="aspect-ratio:3/4"></span><b>3:4</b><small>Cámara pequeña</small></button>
+          <button class="formato" data-formato="4:5"><span class="f-caja" style="aspect-ratio:4/5"></span><b>4:5</b><small>Debajo de la cámara</small></button>
+          <button class="formato" data-formato="1:1"><span class="f-caja" style="aspect-ratio:1/1"></span><b>1:1</b><small>Cuadrado</small></button>
+          <button class="formato" data-formato="16:9"><span class="f-caja" style="aspect-ratio:16/9"></span><b>16:9</b><small>Horizontal</small></button>
+          <button class="formato" data-formato="personalizado"><span class="f-caja f-libre">✎</span><b>A medida</b><small>Ancho × alto</small></button>
+        </div>
+        <div class="fila oculto" id="formato-medida">
+          <label class="campo corto">Ancho<input type="number" min="100" id="ventana-ancho"></label>
+          <label class="campo corto">Alto<input type="number" min="100" id="ventana-alto"></label>
+          <p class="nota">Pon el tamaño del hueco que tienes en tu escena (por ejemplo 1080 × 1250).</p>
+        </div>
+        <label class="campo" style="margin-top:14px">✨ Calidad gráfica
+          <select id="calidad">
+            <option value="auto">Automática (recomendada): baja sola si tu PC va justo</option>
+            <option value="alta">Alta: todos los efectos (PC potente)</option>
+            <option value="media">Media: sin sombras suaves, más ligera</option>
+            <option value="baja">Baja: lo más fluido posible (PC normal o portátil)</option>
+          </select>
+        </label>
+        <p class="nota">Si el juego da tirones mientras emites, pon <b>Media</b> o <b>Baja</b>. Se aplica al momento, sin cerrar el juego.</p>
+        <div class="fila" style="margin-top:10px;align-items:flex-end">
+          <label class="campo">🎥 Distancia de la cámara
+            <select id="cam-distancia">
+              <option value="cerca">Cerca</option>
+              <option value="normal">Normal</option>
+              <option value="lejos">Lejos: se ve más sala</option>
+              <option value="muy_lejos">Muy lejos</option>
+            </select>
+          </label>
+          <label class="campo check"><input type="checkbox" id="cam-manos"> 🙌 Mostrar las manos</label>
+        </div>
+      </div>
+
+      <div class="caja">
+        <h3>🎁 ¿Qué hace cada regalo?</h3>
+        <p class="nota"><b>Arrastra los regalos por el ⠿ para ordenarlos:</b> en ese orden salen en los laterales del juego (ayudas a la izquierda, sabotajes a la derecha). <button class="enlace" id="ordenar-precio">Ordenar por precio</button></p>
+        <p class="nota">El «nombre en TikTok» debe coincidir con el que envía TikTok (normalmente en inglés: Rose, Galaxy…). El «nombre visible» es el que ven tus espectadores.</p>
+        <table id="tabla-regalos">
+          <thead>
+            <tr><th></th><th></th><th>Nombre en TikTok</th><th>Nombre visible</th><th>Emoji</th><th>Qué hace</th><th>Cantidad</th><th>Monedas</th><th></th></tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+        <button class="sec" id="anadir-regalo">+ Añadir regalo</button>
+        <p class="nota" id="explica-cantidad"><b>Cantidad:</b> colgar = bolas que pone · quitar = bolas que quita (si no quedan, el contador baja a negativo) · gato = bolas que tira · tumbar = sin efecto (se cae gran parte de los adornos) · ladrón = bolas que roba (con 1 roba 1200; si no hay tantas, el contador baja a negativo) · crecer = veces que crece · encoger = veces que encoge (quita huecos vacíos, ayuda) · apagón = cuántos apagones seguidos suma (sin límite) · sumar/quitar wins = cuántas wins suma o quita.</p>
+        <label class="check-hud"><input type="checkbox" id="hud-regalos"> Mostrar los regalos en los laterales del juego (también se cambia en los ajustes del juego)</label>
+        <label class="check-hud tam-hud">Tamaño de los regalos <input type="range" id="tam-regalos" min="0.6" max="1.5" step="0.05"> <b id="tam-regalos-valor">100%</b></label>
+      </div>
+
+      <div class="caja">
+        <h3>Catálogo de regalos de TikTok</h3>
+        <p class="nota">Pulsa un regalo para añadirlo a tu lista. Viene con una sugerencia según su precio; cambia lo que hace, la cantidad o las monedas como quieras y pulsa Guardar. Los que ya tienes salen atenuados.</p>
+        <input id="buscar-regalo" class="buscar-regalo" type="search" placeholder="🔎 Buscar regalo (nombre o monedas)…" autocomplete="off"><small id="cuenta-catalogo" class="nota"></small><div id="catalogo-regalos" class="catalogo"></div>
+      </div>
+
+      <div class="caja">
+        <h3>Partida</h3>
+        <div class="rejilla-campos">
+          <label class="campo">Cuenta atrás de victoria con el árbol completo (segundos)<input type="number" min="5" data-p="cuenta_victoria_segundos"></label>
+          <label class="campo">Bolas para terminar el árbol<input type="number" min="5" data-p="bolas_iniciales"></label>
+          <label class="campo">Bolas extra cuando crece<input type="number" min="1" data-p="bolas_extra_al_crecer"></label>
+          <label class="campo">Duración del apagón (segundos)<input type="number" min="1" data-p="duracion_apagon_segundos"></label>
+          <label class="campo">Nueva ronda tras terminar (segundos)<input type="number" min="3" data-p="reinicio_automatico_segundos"></label>
+          <label class="campo">Texto abajo del juego (tu nombre o marca)<input id="marca" maxlength="60" placeholder="Ej.: Sigue a @tuusuario"></label>
+        </div>
+      </div>
+
+      <div class="caja">
+        <h3>❤️ Likes</h3>
+        <div class="rejilla-campos">
+          <label class="campo check"><input type="checkbox" id="likes-activado"> Los likes también cuentan</label>
+          <label class="campo">Cada cuántos likes<input type="number" min="1" id="likes-cada"></label>
+          <label class="campo">Qué hacen<select id="likes-accion"></select></label>
+          <label class="campo">Cantidad<input type="number" min="1" id="likes-cantidad"></label>
+        </div>
+      </div>
+
+      <div class="caja">
+        <h3>➕ Seguidores</h3>
+        <p class="nota">Cada vez que alguien te sigue durante el directo pasa esto. Cada persona cuenta una sola vez, aunque deje de seguirte y vuelva.</p>
+        <div class="rejilla-campos">
+          <label class="campo check"><input type="checkbox" id="seg-activado"> Los seguidores nuevos también cuentan</label>
+          <label class="campo">Qué hacen<select id="seg-accion"></select></label>
+          <label class="campo">Cantidad<input type="number" min="1" id="seg-cantidad"></label>
+        </div>
+      </div>
+
+      <div class="barra-guardar">
+        <span id="guardado-msg"></span>
+        <button class="pri" id="guardar">💾 Guardar cambios</button>
+      </div>
+    </section>
+
+    <!-- ================= BATALLA ================= -->
+    <section id="batalla" class="seccion">
+      <div class="cabecera-config">
+        <button class="sec volver-juegos">← Tus juegos</button>
+        <h1>Configurar · Batalla de muñecos <span class="etiqueta-prueba en-titulo">🧪 En fase de prueba</span></h1>
+        <button class="pri" id="jugar-batalla-config">▶ Jugar</button>
+      </div>
+      <div class="caja">
+        <h3>🏆 Marcador</h3>
+        <p class="nota">Cada muñeco derrumbado da un punto al otro equipo. Se guarda aunque cierres el juego. Con <b>+1</b> y <b>−1</b> cambias las victorias al momento, también en pleno directo.</p>
+        <div class="fila victorias" style="align-items:flex-end">
+          <div class="vic rojo"><span>🔴 Victorias rojo</span><div><button class="sec bt-vic" data-eq="rojo" data-d="-1">−1</button><input type="number" min="0" id="bt-rojo"><button class="pri bt-vic" data-eq="rojo" data-d="1">+1</button></div></div>
+          <div class="vic azul"><span>🔵 Victorias azul</span><div><button class="sec bt-vic" data-eq="azul" data-d="-1">−1</button><input type="number" min="0" id="bt-azul"><button class="pri bt-vic" data-eq="azul" data-d="1">+1</button></div></div>
+          <button class="sec" id="bt-cero">Poner a 0 – 0</button>
+        </div>
+      </div>
+      <div class="caja">
+        <h3>🖥️ Ventana del juego</h3>
+        <p class="nota">Elige la forma de la ventana de la batalla para que encaje en tu directo (es aparte de la del árbol). Si tienes la cámara arriba, elige <b>4:5</b> o <b>1:1</b>. El juego se recoloca solo para que se vean bien los dos muñecos. También puedes estirar la ventana con el ratón.</p>
+        <div class="formatos" id="bt-formatos">
+          <button class="formato" data-formato="9:16"><span class="f-caja" style="aspect-ratio:9/16"></span><b>9:16</b><small>Pantalla completa</small></button>
+          <button class="formato" data-formato="3:4"><span class="f-caja" style="aspect-ratio:3/4"></span><b>3:4</b><small>Cámara pequeña</small></button>
+          <button class="formato" data-formato="4:5"><span class="f-caja" style="aspect-ratio:4/5"></span><b>4:5</b><small>Debajo de la cámara</small></button>
+          <button class="formato" data-formato="1:1"><span class="f-caja" style="aspect-ratio:1/1"></span><b>1:1</b><small>Cuadrado</small></button>
+          <button class="formato" data-formato="16:9"><span class="f-caja" style="aspect-ratio:16/9"></span><b>16:9</b><small>Horizontal</small></button>
+          <button class="formato" data-formato="personalizado"><span class="f-caja f-libre">✎</span><b>A medida</b><small>Ancho × alto</small></button>
+        </div>
+        <div class="fila oculto" id="bt-formato-medida">
+          <label class="campo corto">Ancho<input type="number" min="100" id="bt-ventana-ancho"></label>
+          <label class="campo corto">Alto<input type="number" min="100" id="bt-ventana-alto"></label>
+          <p class="nota">Pon el tamaño del hueco que tienes en tu escena (por ejemplo 1080 × 1250).</p>
+        </div>
+      </div>
+      <div class="caja">
+        <h3>⚔️ Partida</h3>        <div class="fila">
+          <label class="campo corto">Vida de cada muñeco<input type="number" min="10" max="10000" id="bt-vida"></label>
+          <label class="campo corto">Daño de cada bola<input type="number" min="0.1" step="0.1" id="bt-dano"></label>
+          <label class="campo corto">Segundos entre rondas<input type="number" min="4" max="60" id="bt-reinicio"></label>
+          <label class="campo corto">Cuenta atrás al llegar a 0 (s)<input type="number" min="0" max="120" id="bt-cuenta"></label>
+        </div>
+        <p class="nota">Con vida 100 y daño 2, hacen falta 50 bolas para derribar un muñeco. Cuando un muñeco llega a 0 empieza la cuenta atrás (los últimos 5 segundos van más lentos): si su equipo lo repara a tiempo, se salva. Pon 0 para que caiga en el acto. La calidad gráfica es la misma que en el árbol.</p>
+      </div>
+      <div class="caja">
+        <h3>🎁 Regalos de cada equipo</h3>
+        <p class="nota">Cada regalo es de un equipo. Pon regalos parecidos a cada lado para que la batalla sea justa. El «nombre en TikTok» debe coincidir con el que envía TikTok (normalmente en inglés). Pulsa ▶ para probarlo sin estar en directo.</p>
+        <table id="tabla-batalla">
+          <thead>
+            <tr><th></th><th>Nombre en TikTok</th><th>Nombre visible</th><th>Equipo</th><th>Qué hace</th><th>Cantidad</th><th>Monedas</th><th></th><th></th></tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+        <datalist id="lista-catalogo"></datalist>
+        <button class="sec" id="bt-anadir">+ Añadir regalo</button>
+        <p class="nota"><b>Cantidad:</b> lanzar bolas = cuántas bolas · reparar = cuánta vida recupera · bola gigante = daño que hace · escudo = segundos que dura · avalancha = daño que hace.</p>
+      </div>
+      <div class="barra-guardar">
+        <span id="bt-guardado-msg"></span>
+        <button class="pri" id="bt-guardar">💾 Guardar cambios</button>
+      </div>
+    </section>
+
+    <!-- ================= PRUEBA ================= -->    <section id="prueba" class="seccion">
+      <h1>Modo prueba</h1>
+      <p class="nota">Simula regalos sin estar en directo. Abre la vista previa para ver el efecto.</p>
+      <div class="caja">
+        <div class="fila">
+          <label class="campo corto">Usuario<input id="p-usuario" placeholder="aleatorio"></label>
+          <label class="campo corto">Combo ×<input id="p-combo" type="number" value="1" min="1" max="500"></label>
+          <button class="sec" id="p-vista">▶ Vista previa</button>
+        </div>
+        <div id="p-regalos" class="botones-regalo"></div>
+        <div class="fila"><button class="sec" id="p-likes">❤️ Simular 100 likes</button><button class="sec" id="p-seguidor">➕ Simular un seguidor</button></div>
+      </div>
+      <div class="caja">
+        <h3>Partida</h3>
+        <div class="fila">
+          <button class="sec" data-orden="decorar">🎄 Colgar una bola</button>
+          <button class="sec" data-orden="pausa">⏸ Pausa / seguir</button>
+          <button class="sec" data-orden="reiniciar">🔄 Reiniciar ronda</button>
+          <button class="sec" data-orden="borrar_rankings">🧹 Borrar rankings</button>
+        </div>
+      </div>
+      <div class="caja">
+        <h3>Actividad</h3>
+        <div id="registro"></div>
+      </div>
+    </section>
+
+    <!-- ================= SUSCRIPCIÓN ================= -->
+    <section id="suscripcion" class="seccion">
+      <h1>Suscripción</h1>
+      <div class="caja">
+        <h3>Tu cuenta</h3>
+        <p><b>Correo:</b> <span id="cta-email">—</span></p>
+        <p><b>Estado:</b> <span id="cta-estado">—</span></p>
+        <p id="cta-renovacion" class="oculto"></p>
+        <div class="fila">
+          <button class="sec oculto" id="cta-cancelar">Cancelar suscripción</button>
+          <button class="pri oculto" id="cta-reactivar">Reactivar suscripción</button>
+          <button class="sec" id="cta-salir">Cerrar sesión</button>
+        </div>
+        <p class="nota">Te avisaremos 48 h y 24 h antes de cada cobro. Si cancelas, no se te cobra nada más y sigues jugando hasta el final de lo que ya pagaste. Para cambiar la tarjeta, usa el enlace de los correos de pago de Stripe.</p>
+      </div>
+      <div class="caja">
+        <h3>Código de prueba gratis</h3>
+        <p class="nota">Si tienes un código, canjéalo aquí: el tiempo gratis se suma a tu cuenta.</p>
+        <form id="f-canjear" class="fila">
+          <input name="codigo" class="input-codigo" placeholder="Escribe tu código" autocomplete="off" spellcheck="false" maxlength="40" required style="flex:1">
+          <button class="pri" type="submit">Canjear</button>
+        </form>
+      </div>
+
+      <!-- Solo se ve en las cuentas de administrador -->
+      <div class="caja oculto" id="panel-codigos">
+        <h3>👑 Crear códigos de prueba (solo tú lo ves)</h3>
+        <p class="nota">Inventa el nombre del código y cuánto tiempo regala. Pásaselo a quien quieras: lo escribe en su app y se le activa solo.</p>
+        <form id="f-crear-codigo">
+          <div class="rejilla-campos">
+            <label class="campo">Nombre del código<input name="codigo" class="input-codigo" placeholder="Ej.: NAVIDAD7" maxlength="40" required></label>
+            <label class="campo">Días gratis<input name="dias" type="number" min="0" value="7"></label>
+            <label class="campo">Horas gratis (además de los días)<input name="horas" type="number" min="0" max="23" value="0"></label>
+            <label class="campo">¿Cuántas personas pueden usarlo? (vacío = sin límite)<input name="usos_max" type="number" min="1" placeholder="Sin límite"></label>
+            <label class="campo">Se puede canjear hasta (vacío = siempre)<input name="caduca" type="date"></label>
+            <label class="campo">Nota para ti (opcional)<input name="nota" maxlength="200" placeholder="Ej.: para streamers de prueba"></label>
+          </div>
+          <div class="fila"><button class="pri" type="submit">➕ Crear código</button></div>
+        </form>
+        <table class="tabla-codigos">
+          <thead><tr><th>Código</th><th>Regala</th><th>Usado</th><th>Hasta</th><th>Estado</th><th></th></tr></thead>
+          <tbody id="lista-codigos"><tr><td colspan="6" class="nota">Cargando…</td></tr></tbody>
+        </table>
+      </div>
+
+      <div class="caja">
+        <h3>Versión y ayuda</h3>
+        <p><b>Versión:</b> <span id="version"></span> · <span id="act-estado" class="nota">—</span></p>
+        <div class="fila">
+          <button class="sec" id="act-buscar">🔄 Buscar actualizaciones</button>
+          <button class="sec" id="abrir-registro">📄 Abrir registro de errores</button>
+          <button class="sec" id="ver-guia">📖 Ver la guía de inicio</button>
+          <button class="sec" id="contactar">✉️ Contactar con soporte</button>
+        </div>
+        <p class="nota">¿Dudas, problemas o algo del pago? Escríbenos a <b>soporte@tikjaleo.com</b></p>
+        <p class="nota">Las actualizaciones se descargan solas y se instalan al cerrar la app. Si algo falla, pulsa «Abrir registro de errores» y manda el archivo <b>registro.txt</b> a quien te pasó el juego.</p>
+      </div>
+    </section>
+  </main>
+
+  <div id="aviso"></div>
+  <script src="app.js"></script>
+</body>
+</html>

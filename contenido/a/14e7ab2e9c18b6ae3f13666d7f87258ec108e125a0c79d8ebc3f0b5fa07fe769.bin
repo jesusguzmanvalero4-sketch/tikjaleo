@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>La noche del yeti</title>
+  <link rel="stylesheet" href="/batalla/estilo.css">
+  <link rel="stylesheet" href="estilo.css">
+  <script type="importmap">
+    { "imports": { "three": "/lib/three.module.js", "three/addons/": "/jsm/" } }
+  </script>
+</head>
+<body>
+  <canvas id="escena"></canvas>
+
+  <div id="hud">
+    <header id="cabecera">
+      <div id="titulo">La noche del yeti</div>
+      <div id="vida-yeti" class="barra rojo"><div class="fondo"><div class="perdida" id="perdida"></div><div class="vida" id="vida"></div><b id="vida-num">❤ 300</b></div></div>
+      <div id="fila"><span id="ronda"><small>YETI</small><b>1</b></span><span id="wins"></span><span id="casas"></span></div>
+      <div id="sello"><span class="s-tik">Tik</span><span class="s-jaleo">Jaleo</span><span class="s-com">.com</span></div>
+    </header>
+
+    <div class="leyenda rojo" id="leyenda-rojo"></div>
+    <div class="leyenda azul" id="leyenda-azul"></div>
+
+    <aside class="ranking rojo" id="rank-rojo"><h3>😈 Villanos</h3><ol></ol></aside>
+    <aside class="ranking azul" id="rank-azul"><h3>💪 Héroes</h3><ol></ol></aside>
+
+    <div id="etiquetas"></div>
+    <div id="popups"></div>
+    <div id="combo" class="oculto contorno"></div>
+    <div id="mira"></div>
+    <div id="clic-jugar" class="oculto">🖱️ Haz clic para jugar</div>
+    <div id="ayuda-teclas" class="oculto"></div>
+    <div id="flecha" class="oculto"><span class="f-cara">👹</span><span class="f-punta">➤</span></div>
+    <div class="cuenta rojo oculto" id="cuenta"><div class="c-txt">¡EL YETI AGONIZA!</div><div class="c-num">30</div><div class="c-sub">Si le curan, revive</div></div>
+
+    <div id="banner" class="oculto"></div>
+    <div id="ayuda-tiro" class="oculto contorno"><b>WASD</b> moverte · <b>ratón</b> mirar · <b>CLIC</b> tirar bolas</div>
+    <div id="aviso-sonido" class="oculto">🔊 Haz clic aquí para activar el sonido</div>
+    <div id="teclas" class="oculto"></div>
+  </div>
+
+  <!-- Menú (Esc): el juego sigue en marcha mientras está abierto -->
+  <div id="menu" class="oculto">
+    <div class="m-caja">
+      <div class="m-cabeza"><h2>❄ La noche del yeti</h2><button class="m-x" id="m-cerrar" title="Cerrar (Esc)">✕</button></div>
+      <nav class="m-pestanas">
+        <button data-tab="partida" class="activa">⚔️ Partida</button>
+        <button data-tab="pantalla">🖥️ Pantalla</button>
+        <button data-tab="pruebas">🎁 Pruebas</button>
+      </nav>
+
+      <section class="m-sec activa" data-tab="partida">
+        <div class="m-fila"><span>🏆 Wins</span><span class="m-bot"><button data-wins="-1">−</button><b id="m-wins">0</b><button data-wins="1">+</button><button class="m-texto" id="m-wins-cero">Poner a 0</button></span></div>
+        <div class="m-fila"><span>Vida del primer yeti</span><span class="m-bot"><button data-num="vida" data-d="-50">−</button><b id="m-vida">300</b><button data-num="vida" data-d="50">+</button></span></div>
+        <div class="m-fila"><span>Más vida en cada yeti nuevo (%)</span><span class="m-bot"><button data-num="crecer" data-d="-5">−</button><b id="m-crecer">25</b><button data-num="crecer" data-d="5">+</button></span></div>
+        <div class="m-fila"><span>Daño de cada bola</span><span class="m-bot"><button data-num="dano_bola" data-d="-0.5">−</button><b id="m-dano_bola">1</b><button data-num="dano_bola" data-d="0.5">+</button></span></div>
+        <div class="m-fila"><span>Cuenta atrás al caer (s)</span><span class="m-bot"><button data-num="cuenta_atras" data-d="-5">−</button><b id="m-cuenta_atras">30</b><button data-num="cuenta_atras" data-d="5">+</button></span></div>
+        <div class="m-fila"><span>Segundos hasta el siguiente yeti</span><span class="m-bot"><button data-num="reinicio_segundos" data-d="-1">−</button><b id="m-reinicio_segundos">9</b><button data-num="reinicio_segundos" data-d="1">+</button></span></div>
+        <p class="m-nota">La vida nueva se usa desde el siguiente yeti.</p>
+        <div class="m-fila"><span>Sacar otro yeti ya</span><span class="m-bot"><button class="m-texto" id="m-nuevo">⟳ Nuevo yeti</button></span></div>
+        <div class="m-fila"><span>Empezar de cero (yeti 1 y ranking)</span><span class="m-bot"><button class="m-texto" id="m-reset">↺ Reiniciar</button></span></div>
+        <div class="m-fila"><span>Pausa</span><span class="m-bot"><button class="m-texto" id="m-pausa">⏸ Pausar</button></span></div>
+      </section>
+
+      <section class="m-sec" data-tab="pantalla">
+        <div class="m-fila"><span>Calidad gráfica</span><span class="m-bot m-opciones" id="m-calidad">
+          <button data-cal="auto">Auto</button><button data-cal="alta">Alta</button><button data-cal="media">Media</button><button data-cal="baja">Baja</button></span></div>
+        <div class="m-fila"><span>Volumen</span><span class="m-bot"><input type="range" id="m-volumen" min="0" max="1" step="0.05"><b id="m-volumen-v">70%</b></span></div>
+        <div class="m-fila"><span>Mostrar los regalos de los lados</span><span class="m-bot"><input type="checkbox" id="m-hud"></span></div>
+        <div class="m-fila"><span>Mostrar el ranking</span><span class="m-bot"><input type="checkbox" id="m-ranking"></span></div>
+        <div class="m-fila"><span>Mover y cambiar el tamaño de los carteles</span><span class="m-bot"><button class="m-texto" id="m-mover">✥ Colocar</button></span></div>
+      </section>
+
+      <section class="m-sec" data-tab="pruebas">
+        <p class="m-nota">Prueba los regalos sin estar en directo (también con las teclas 1–8).</p>
+        <div id="m-pruebas"></div>
+      </section>
+
+      <p class="m-nota m-pie">El juego sigue en marcha con el menú abierto · <b>Esc</b> abre y cierra</p>
+    </div>
+  </div>
+
+  <div id="carga">
+    <div class="c-titulo">❄ La noche del yeti</div><div class="c-prueba">🧪 En fase de prueba</div>
+    <div class="c-barra"><div id="carga-barra"></div></div>
+    <div class="c-sub">Despertando al yeti…</div>
+  </div>
+
+  <script type="module" src="yeti.js"></script>
+</body>
+</html>

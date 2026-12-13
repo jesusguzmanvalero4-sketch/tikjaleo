@@ -1,0 +1,731 @@
+// Interfaz de la aplicación TikJaleo
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => [...document.querySelectorAll(s)];
+
+const ACCIONES = {
+  colgar: { nombre: '🎄 Colgar bolas', bando: 'ayuda', efecto: (c) => `+${c} bola${c == 1 ? '' : 's'}` },
+  achicar: { nombre: '🤏 Encoger el árbol', bando: 'ayuda', efecto: (c) => `encoge${c > 1 ? ' ×' + c : ''}` },
+  quitar: { nombre: '➖ Quitar bolas', bando: 'sabotaje', efecto: (c) => `−${c} bola${c == 1 ? '' : 's'}` },
+  gato:   { nombre: '🐱 Gato (tira bolas)', bando: 'sabotaje', efecto: (c) => `gato −${c} bolas` },
+  apagon: { nombre: '⚡ Apagón', bando: 'sabotaje', efecto: (c) => `apagón${c > 1 ? ' ×' + c : ''}` },
+  crecer: { nombre: '🌲 El árbol crece', bando: 'sabotaje', efecto: () => 'árbol crece' },
+  tumbar: { nombre: '💥 Tirar el árbol', bando: 'sabotaje', efecto: () => 'lo tira: caen muchas' },
+  ladron: { nombre: '🎅 Ladrón de adornos', bando: 'sabotaje', efecto: (c) => `roba ${c > 1 ? c : 1200} bolas` },
+  linterna: { nombre: '🔦 Linterna', bando: 'ayuda', efecto: () => 'corta el apagón y protege 15 s' },
+  capibara: { nombre: '🦫 Capibara ayudante', bando: 'ayuda', efecto: (c) => `cuelga ${c} bolas de golpe` },
+  lluvia: { nombre: '🪩 Lluvia de bolas', bando: 'ayuda', efecto: (c) => `caen ${c} bolas del techo` },
+  duende: { nombre: '🎅 Papá Noel ayudante', bando: 'ayuda', efecto: (c) => `+${c > 1 ? c : 1200} bolas` },
+  win_mas: { nombre: '🏆 Sumar wins', bando: 'ayuda', efecto: (c) => c == 1 ? '+1 win' : `+${c} wins` },
+  win_menos: { nombre: '💔 Quitar wins', bando: 'sabotaje', efecto: (c) => `−${c} win${c == 1 ? '' : 's'} (nunca baja de 0)` },
+};
+// las luces ya no existen: los regalos antiguos con luces pasan a colgar o quitar bolas
+const ALIAS_ACCION = { luces: 'colgar', quitar_luces: 'quitar' };
+const accionReal = (a) => ALIAS_ACCION[a] || a;
+const NOMBRES = ['Pepe_23', 'LaMari_08', 'xX_Dani_Xx', 'Lucia.bcn', 'ElTito99', 'Manue_Flo', 'saraa_mx', 'Javi_Gamer', 'NachoNoche', 'Valen_ar'];
+const URL_JUEGO = `${location.origin}/juego/`;
+
+let cfg = null;
+
+// ---------- utilidades ----------
+function aviso(texto, mal = false) {
+  const a = $('#aviso');
+  a.textContent = texto;
+  a.className = 'visible' + (mal ? ' mal' : '');
+  clearTimeout(aviso.t);
+  aviso.t = setTimeout(() => { a.className = ''; }, 2600);
+}
+function registrar(texto) {
+  const d = document.createElement('div');
+  d.textContent = `${new Date().toLocaleTimeString()}  ${texto}`;
+  $('#registro').prepend(d);
+  while ($('#registro').children.length > 80) $('#registro').lastChild.remove();
+}
+function abrirJuego() {
+  window.open(URL_JUEGO + '?prueba', 'juego');
+}
+
+// ---------- navegación ----------
+$$('.item').forEach((b) => {
+  b.onclick = () => {
+    $$('.item').forEach((x) => x.classList.toggle('activo', x === b));
+    $$('.seccion').forEach((s) => s.classList.toggle('activa', s.id === b.dataset.seccion));
+  };
+});
+function irA(seccion) { $(`.item[data-seccion="${seccion}"]`).click(); }
+
+// ---------- biblioteca ----------
+$('#url-juego').textContent = URL_JUEGO;
+$('#copiar').onclick = async () => { await navigator.clipboard.writeText(URL_JUEGO); aviso('Enlace copiado'); };
+// Cuenta sin activar: todo se ve, pero jugar, conectar TikTok o probar regalos lleva a elegir plan
+let bloqueada = false;
+const irAPlanes = () => location.assign('/acceso/?planes=1');
+function siActiva(fn) {
+  return (...a) => {
+    if (!bloqueada) return fn(...a);
+    aviso('🔒 Activa tu cuenta para usar los juegos', true);
+    setTimeout(irAPlanes, 900);
+  };
+}
+$('#vista-previa').onclick = siActiva(abrirJuego);
+$('#p-vista').onclick = siActiva(abrirJuego);
+$('#jugar-config').onclick = siActiva(abrirJuego);
+$('#configurar-juego').onclick = () => irA('regalos');
+$('#volver-juegos').onclick = () => irA('juegos');
+$('#aviso-bloqueo-btn').onclick = irAPlanes;
+
+// ---------- WebSocket ----------
+let ws;
+function enviar(msg) {
+  if (bloqueada) { siActiva(() => {})(); return; }
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify(msg));
+  else aviso('Sin conexión con el servidor local', true);
+}
+function conectarWS() {
+  ws = new WebSocket(`ws://${location.host}/ws`);
+  ws.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    if (m.tipo === 'tiktok_estado') pintarEstadoTikTok(m);
+    if (m.tipo === 'accion') registrar(`${m.emoji} ${m.usuario} → ${m.accion} (${m.regalo}${m.repeticiones > 1 ? ' ×' + m.repeticiones : ''})${m.origen === 'tiktok' ? '' : ' [prueba]'}`);
+    if (m.tipo === 'batalla') registrar(`${m.emoji} ${m.usuario} → ${m.equipo} · ${m.accion} (${m.regalo}${m.repeticiones > 1 ? ' ×' + m.repeticiones : ''})${m.origen === 'tiktok' ? '' : ' [prueba]'}`);
+    if (m.tipo === 'regalo_sin_configurar') anotarSinConfigurar(m);
+    if (m.tipo === 'actualizacion') pintarActualizacion(m.texto);
+    if (m.tipo === 'catalogo_tiktok') { clearTimeout(window.__tCat); window.__tCat = setTimeout(cargarCatalogo, 1500); }
+    if (m.tipo === 'cuenta') pintarCuenta(m);
+    // Si se cambia desde el juego (ajustes) se refleja aquí sin tocar lo que estés editando
+    if (m.tipo === 'config') fetch('/api/config', { cache: 'no-store' }).then((r) => r.json()).then((c) => {
+      cfg.hud_regalos = c.hud_regalos; $('#hud-regalos').checked = c.hud_regalos !== false;
+      cfg.tam_regalos = c.tam_regalos; pintarTamRegalos(c.tam_regalos);
+      cfg.wins = c.wins; // el juego suma wins: que guardar aquí no las pise
+      if (c.batalla) { cfg.batalla = { ...(cfg.batalla || {}), marcador: c.batalla.marcador }; $('#bt-rojo').value = c.batalla.marcador?.rojo ?? 0; $('#bt-azul').value = c.batalla.marcador?.azul ?? 0; }
+    }).catch(() => {});
+  };
+  ws.onclose = () => setTimeout(conectarWS, 1500);
+}
+
+// ---------- TikTok ----------
+function pintarEstadoTikTok({ estado, texto }) {
+  for (const el of [$('#tt-estado'), $('#mini-tiktok')]) {
+    el.className = (el.id === 'tt-estado' ? 'estado ' : '') + estado;
+    el.querySelector('.txt').textContent = el.id === 'tt-estado' ? texto : {
+      conectado: 'TikTok conectado', conectando: 'Conectando…', error: 'Error de conexión', desconectado: 'TikTok sin conectar',
+    }[estado];
+  }
+}
+$('#tt-conectar').onclick = async () => {
+  const usuario = $('#tt-usuario').value.trim();
+  const clave = $('#tt-clave').value.trim();
+  if (!usuario) return aviso('Escribe tu usuario de TikTok', true);
+  if (cfg && (cfg.tiktok_usuario !== usuario || (cfg.clave_euler || '') !== clave)) {
+    cfg.tiktok_usuario = usuario; cfg.clave_euler = clave;
+    await guardarEnServidor(cfg, true);
+  }
+  enviar({ tipo: 'tiktok_conectar', usuario });
+};
+$('#tt-desconectar').onclick = () => enviar({ tipo: 'tiktok_desconectar' });
+
+// ---------- Versión, actualizaciones y registro ----------
+function pintarActualizacion(texto) { if (texto) { $('#act-estado').textContent = texto; $('#obl-estado').textContent = texto; } }
+fetch('/api/estado').then((r) => r.json()).then((e) => {
+  $('#version').textContent = e.version || '';
+  $('#version-menu').textContent = e.version ? 'v' + e.version : '';
+  pintarActualizacion(e.actualizacion);
+}).catch(() => {});
+// ---------- Cuenta ----------
+function pintarCuenta(e) {
+  if (!e) return;
+  // sesión cerrada: a la pantalla de acceso. Si la suscripción caduca en mitad de un directo NO se corta:
+  // se nota la próxima vez que se abra la app.
+  if (e.configurado && !e.sesion) { location.replace('/acceso/'); return; }
+  // con sesión pero sin pagar: puede ver la app, pero los juegos van con candado
+  bloqueada = !!(e.configurado && !e.acceso?.activa);
+  // versión demasiado vieja: pantalla que tapa todo hasta que se actualice
+  const obligatoria = !!e.acceso?.actualizar;
+  if (obligatoria && $('#obligatoria').classList.contains('oculto')) window.open('/accion/actualizar', '_blank'); // empieza a descargar sola
+  $('#obligatoria').classList.toggle('oculto', !obligatoria);
+  $('#obl-version').textContent = e.acceso?.version_minima ? ` (${e.acceso.version_minima} o más nueva)` : '';
+  document.body.classList.toggle('bloqueada', bloqueada);
+  $('#vista-previa').textContent = bloqueada ? '🔒 Activar para jugar' : '▶ Jugar';
+  $('#cta-email').textContent = e.sesion?.email || (e.configurado ? '—' : 'Sin cuentas (versión de desarrollo)');
+  const hasta = e.acceso?.hasta ? new Date(e.acceso.hasta).toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
+  $('#cta-estado').textContent = !e.configurado ? 'Acceso libre' : bloqueada ? '🔒 Sin suscripción activa' :
+    e.acceso?.regalo ? `✅ Activa (acceso regalado hasta el ${hasta})` : `✅ Activa · se renueva el ${hasta}`;
+  $('#cta-salir').classList.toggle('oculto', !e.sesion);
+  // renovación: próximo cobro o fecha de fin, y botón para cancelar / reactivar
+  const a = e.acceso || {};
+  const dinero = a.importe != null ? (a.importe / 100).toLocaleString('es-ES', { style: 'currency', currency: String(a.moneda || 'eur').toUpperCase() }) : '';
+  const cadaCuanto = a.intervalo === 'week' ? ' / semana' : a.intervalo === 'month' ? ' / mes' : '';
+  const dia = (iso) => new Date(iso).toLocaleString('es-ES', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+  let ren = '';
+  if (a.suscrita && !a.cancela_al_final && a.fin_pago) ren = `💳 Próximo cobro: <b>${dia(a.fin_pago)}</b>${dinero ? ` · <b>${dinero}${cadaCuanto}</b>` : ''}`;
+  else if (a.suscrita && a.cancela_al_final && a.fin_pago) ren = `⏳ Suscripción cancelada: no se te cobrará más. Puedes jugar hasta el <b>${dia(a.fin_pago)}</b>`;
+  $('#cta-renovacion').innerHTML = ren;
+  $('#cta-renovacion').classList.toggle('oculto', !ren);
+  if (a.suscrita && !bloqueada) $('#cta-estado').textContent = a.cancela_al_final ? '✅ Activa · cancelada (no se renovará)' : '✅ Activa · se renueva sola';
+  $('#cta-cancelar').classList.toggle('oculto', !(a.suscrita && !a.cancela_al_final));
+  $('#cta-reactivar').classList.toggle('oculto', !(a.suscrita && a.cancela_al_final));
+  // aviso arriba 48 h / 24 h antes
+  const av = a.aviso;
+  $('#aviso-renovacion').classList.toggle('oculto', !av);
+  if (av) {
+    $('#aviso-renovacion').classList.toggle('urgente', av.nivel === 24);
+    $('#av-ren-icono').textContent = av.tipo === 'cobro' ? '💳' : '⏳';
+    $('#av-ren-titulo').textContent = av.tipo === 'cobro' ? (av.nivel === 24 ? 'Tu suscripción se renueva en menos de 24 h' : 'Tu suscripción se renueva en menos de 48 h') : (av.nivel === 24 ? 'Tu acceso termina en menos de 24 h' : 'Tu acceso termina en menos de 48 h');
+    $('#av-ren-texto').textContent = av.texto;
+  }
+  const esAdmin = !!e.acceso?.admin;
+  if (esAdmin && $('#panel-codigos').classList.contains('oculto')) cargarCodigos();
+  $('#panel-codigos').classList.toggle('oculto', !esAdmin);
+}
+
+$('#av-ren-btn').onclick = () => irA('suscripcion');
+$('#cta-cancelar').onclick = async () => {
+  if (!confirm('¿Seguro que quieres cancelar tu suscripción?\n\nNo se te cobrará nada más y podrás seguir jugando hasta el final de lo que ya has pagado.')) return;
+  const b = $('#cta-cancelar'); b.disabled = true;
+  try { const r = await apiCuenta('/api/cuenta/suscripcion', { accion: 'cancelar' }); pintarCuenta(r); aviso(r.mensaje); }
+  catch (e) { aviso(e.message, true); } finally { b.disabled = false; }
+};
+$('#cta-reactivar').onclick = async () => {
+  const b = $('#cta-reactivar'); b.disabled = true;
+  try { const r = await apiCuenta('/api/cuenta/suscripcion', { accion: 'reactivar' }); pintarCuenta(r); aviso(r.mensaje); }
+  catch (e) { aviso(e.message, true); } finally { b.disabled = false; }
+};
+
+// ---------- Códigos de prueba gratis ----------
+async function apiCuenta(ruta, datos) {
+  const r = await fetch(ruta, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(datos || {}) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || 'No se pudo completar');
+  return j;
+}
+$('#f-canjear').onsubmit = async (ev) => {
+  ev.preventDefault();
+  const b = ev.target.querySelector('button'); b.disabled = true;
+  try {
+    const r = await apiCuenta('/api/cuenta/canjear', { codigo: ev.target.codigo.value });
+    ev.target.reset(); pintarCuenta(r); aviso(r.mensaje || 'Código activado');
+  } catch (e) { aviso(e.message, true); } finally { b.disabled = false; }
+};
+
+const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function pintarCodigos(lista) {
+  const tb = $('#lista-codigos');
+  if (!lista.length) { tb.innerHTML = '<tr><td colspan="6" class="nota">Aún no has creado ningún código</td></tr>'; return; }
+  tb.innerHTML = lista.map((c) => {
+    const tiempo = [c.dias ? `${c.dias} día${c.dias == 1 ? '' : 's'}` : '', c.horas ? `${c.horas} h` : ''].filter(Boolean).join(' y ');
+    const caducado = c.caduca && new Date(c.caduca) < new Date();
+    const agotado = c.usos_max && c.usos >= c.usos_max;
+    const estado = !c.activo ? '⛔ Desactivado' : caducado ? '⌛ Caducado' : agotado ? '✔ Agotado' : '🟢 Activo';
+    const quien = (c.quien || []).join(', ');
+    return `<tr title="${esc(c.nota ? 'Nota: ' + c.nota + '\n' : '')}${esc(quien ? 'Lo han usado: ' + quien : 'Nadie lo ha usado todavía')}">
+      <td><b class="codigo-txt">${esc(c.codigo)}</b>${c.nota ? `<div class="nota">${esc(c.nota)}</div>` : ''}</td>
+      <td>${esc(tiempo)}</td>
+      <td>${c.usos}${c.usos_max ? ' / ' + c.usos_max : ''}</td>
+      <td>${c.caduca ? new Date(c.caduca).toLocaleDateString('es-ES') : '—'}</td>
+      <td>${estado}</td>
+      <td class="acciones-codigo">
+        <button class="sec" data-copiar="${esc(c.codigo)}">Copiar</button>
+        <button class="sec" data-activar="${esc(c.codigo)}" data-valor="${c.activo ? '0' : '1'}">${c.activo ? 'Desactivar' : 'Activar'}</button>
+      </td></tr>`;
+  }).join('');
+}
+async function cargarCodigos(datos = {}) {
+  try { pintarCodigos((await apiCuenta('/api/cuenta/codigos', datos)).lista || []); return true; }
+  catch (e) { aviso(e.message, true); return false; }
+}
+$('#f-crear-codigo').onsubmit = async (ev) => {
+  ev.preventDefault();
+  const f = ev.target, b = f.querySelector('button'); b.disabled = true;
+  const d = Object.fromEntries(new FormData(f).entries());
+  if (await cargarCodigos({ accion: 'crear', ...d })) {
+    aviso(`Código ${d.codigo.toUpperCase()} creado`);
+    f.codigo.value = ''; f.nota.value = '';
+  }
+  b.disabled = false;
+};
+$('#lista-codigos').onclick = async (ev) => {
+  const b = ev.target.closest('button'); if (!b) return;
+  if (b.dataset.copiar) { await navigator.clipboard.writeText(b.dataset.copiar); aviso('Código copiado'); return; }
+  if (b.dataset.activar) { b.disabled = true; await cargarCodigos({ accion: 'activar', codigo: b.dataset.activar, activo: b.dataset.valor === '1' }); }
+};
+$$('.input-codigo').forEach((i) => i.addEventListener('input', () => { i.value = i.value.toUpperCase().replace(/\s+/g, ''); }));
+fetch('/api/cuenta').then((r) => r.json()).then(pintarCuenta).catch(() => {});
+$('#cta-salir').onclick = async () => {
+  await fetch('/api/cuenta/salir', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+  location.replace('/acceso/');
+};
+
+$('#act-buscar').onclick = () => window.open('/accion/actualizar', '_blank');
+$('#obl-btn').onclick = () => { $('#obl-estado').textContent = 'Buscando la versión nueva…'; window.open('/accion/actualizar', '_blank'); };
+$('#abrir-registro').onclick = () => window.open('/accion/registros', '_blank');
+
+const sinConfigurar = new Map();
+function anotarSinConfigurar({ regalo, idRegalo }) {
+  if (sinConfigurar.has(regalo)) return;
+  sinConfigurar.set(regalo, idRegalo);
+  const ul = $('#sin-configurar');
+  ul.querySelector('.vacio')?.remove();
+  const li = document.createElement('li');
+  li.innerHTML = `<span></span><button class="sec">+ Añadir</button>`;
+  li.querySelector('span').textContent = `🎁 ${regalo}`;
+  li.querySelector('button').onclick = () => {
+    anadirFila(regalo, { nombre: regalo, emoji: '🎁', accion: 'colgar', cantidad: 1, valor: 1, id: idRegalo });
+    li.remove();
+    irA('regalos');
+    aviso('Regalo añadido: elige qué hace y guarda');
+  };
+  ul.appendChild(li);
+  registrar(`⚠️ Regalo sin configurar: ${regalo}`);
+}
+
+// ---------- tabla de regalos ----------
+function opcionesAccion(sel) {
+  sel = accionReal(sel);
+  return Object.entries(ACCIONES).map(([k, a]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${a.nombre}</option>`).join('');
+}
+function anadirFila(clave = '', r = { nombre: '', emoji: '🎁', accion: 'colgar', cantidad: 1, valor: 1 }) {
+  const tr = document.createElement('tr');
+  tr.innerHTML = `
+    <td class="r-asa" title="Arrastra para ordenar">⠿</td>
+    <td class="r-img"></td>
+    <td><input class="r-clave" placeholder="Rose"></td>
+    <td><input class="r-nombre" placeholder="Rosa"></td>
+    <td><input class="r-emoji"></td>
+    <td><select class="r-accion">${opcionesAccion(r.accion)}</select></td>
+    <td><input class="r-cantidad" type="number" min="1"></td>
+    <td><input class="r-valor" type="number" min="0"></td>
+    <td><button class="borrar" title="Quitar">✕</button></td>`;
+  tr.querySelector('.r-clave').value = clave;
+  tr.querySelector('.r-nombre').value = r.nombre || '';
+  tr.querySelector('.r-emoji').value = r.emoji || '';
+  tr.querySelector('.r-cantidad').value = r.cantidad ?? 1;
+  tr.querySelector('.r-valor').value = r.valor ?? 1;
+  if (r.id != null) tr.dataset.id = r.id;
+  if (r.img) tr.dataset.img = r.img;
+  const ponerImagen = () => {
+    const img = tr.dataset.img || imgCatalogo(tr.querySelector('.r-clave').value);
+    tr.querySelector('.r-img').innerHTML = img ? `<img src="${srcRegalo(img)}" alt="">` : '';
+  };
+  tr.querySelector('.r-clave').oninput = () => { delete tr.dataset.img; ponerImagen(); };
+  ponerImagen();
+  const colorear = () => { tr.className = ACCIONES[tr.querySelector('.r-accion').value].bando; };
+  tr.querySelector('.r-accion').onchange = colorear;
+  colorear();
+  tr.querySelector('.borrar').onclick = () => tr.remove();
+  // se arrastra cogiéndolo por el ⠿ (así los campos de texto se siguen pudiendo seleccionar)
+  const asa = tr.querySelector('.r-asa');
+  asa.onmousedown = () => { tr.draggable = true; };
+  tr.addEventListener('dragstart', (e) => { arrastrando = tr; tr.classList.add('arrastrando'); e.dataTransfer.effectAllowed = 'move'; });
+  tr.addEventListener('dragend', () => { tr.draggable = false; tr.classList.remove('arrastrando'); arrastrando = null; });
+  $('#tabla-regalos tbody').appendChild(tr);
+}
+// ---------- ordenar los regalos arrastrando ----------
+let arrastrando = null;
+let ordenManual = false;
+$('#tabla-regalos tbody').addEventListener('dragover', (e) => {
+  if (!arrastrando) return;
+  e.preventDefault();
+  const tr = e.target.closest('tr');
+  if (!tr || tr === arrastrando) return;
+  const r = tr.getBoundingClientRect();
+  tr.parentNode.insertBefore(arrastrando, e.clientY > r.top + r.height / 2 ? tr.nextSibling : tr);
+  ordenManual = true;
+});
+$('#ordenar-precio').onclick = () => {
+  const tb = $('#tabla-regalos tbody');
+  [...tb.children].sort((a, b) => (Number(a.querySelector('.r-valor').value) || 0) - (Number(b.querySelector('.r-valor').value) || 0)).forEach((tr) => tb.appendChild(tr));
+  ordenManual = false;
+  aviso('Ordenados del más barato al más caro: pulsa Guardar');
+};
+$('#anadir-regalo').onclick = () => anadirFila();
+
+// ---------- catálogo de regalos de TikTok (imágenes incluidas con el juego) ----------
+let catalogo = [];
+// imagen de un regalo: las que vienen con la app (nombre corto) o la oficial de TikTok (https)
+function srcRegalo(img) { return /^https:\/\/[a-z0-9.-]+\.tiktokcdn(-[a-z]+)?\.com\//.test(img) ? img : `/assets/regalos/${img}.png`; }
+function imgCatalogo(clave) {
+  const k = String(clave).trim().toLowerCase();
+  return catalogo.find((g) => g.clave.toLowerCase() === k)?.img || null;
+}
+// Sugerencia según el precio: lo barato ayuda, lo caro sabotea (cada uno lo cambia como quiera)
+function accionSugerida(m) {
+  if (m <= 1) return { accion: 'colgar', cantidad: 1 };
+  if (m <= 10) return { accion: 'colgar', cantidad: 3 };
+  if (m < 30) return { accion: 'apagon', cantidad: 1 };
+  if (m < 100) return { accion: 'gato', cantidad: Math.max(10, Math.round(m * 1.3)) }; // más que "quitar": el gato es un regalo caro
+  if (m < 500) return { accion: 'colgar', cantidad: 10 };
+  if (m < 1000) return { accion: 'crecer', cantidad: 1 };
+  return { accion: 'tumbar', cantidad: 60 };
+}
+function clavesEnTabla() {
+  return new Set($$('#tabla-regalos .r-clave').map((i) => i.value.trim().toLowerCase()));
+}
+function pintarCatalogo() {
+  const cont = $('#catalogo-regalos');
+  const usadas = clavesEnTabla();
+  cont.innerHTML = '';
+  const q = ($('#buscar-regalo')?.value || '').trim().toLowerCase();
+  const lista = q ? catalogo.filter((g) => g.clave.toLowerCase().includes(q) || g.nombre.toLowerCase().includes(q) || String(g.monedas) === q) : catalogo;
+  const cuenta = $('#cuenta-catalogo'); if (cuenta) cuenta.textContent = q ? `Encontrados: ${lista.length} de ${catalogo.length}` : `${catalogo.length} regalos`;
+  for (const g of lista) {
+    const b = document.createElement('button');
+    b.className = 'cat-item' + (usadas.has(g.clave.toLowerCase()) ? ' usado' : '');
+    b.title = usadas.has(g.clave.toLowerCase()) ? 'Ya está en tu lista' : 'Añadir a tu lista';
+    b.innerHTML = `<img src="${srcRegalo(g.img)}" alt="" loading="lazy" onerror="this.replaceWith('🎁')"><span></span><small>${g.monedas} 🪙</small>`;
+    b.querySelector('span').textContent = g.nombre;
+    b.onclick = () => {
+      if (clavesEnTabla().has(g.clave.toLowerCase())) return aviso('Ese regalo ya está en tu lista');
+      anadirFila(g.clave, { nombre: g.nombre, emoji: '🎁', valor: g.monedas, img: g.img, ...accionSugerida(g.monedas) });
+      pintarCatalogo();
+      aviso(`${g.nombre} añadido: elige qué hace y pulsa Guardar`);
+    };
+    cont.appendChild(b);
+  }
+}
+async function cargarCatalogo() {
+  try { catalogo = await (await fetch('/assets/regalos/catalogo.json')).json(); } catch { catalogo = []; }
+  // + todos los regalos que manda TikTok al conectar (los nuevos y los de temporada), ordenados por precio
+  try {
+    const vivos = await (await fetch('/api/catalogo-tiktok', { cache: 'no-store' })).json();
+    const ya = new Set(catalogo.map((g) => g.clave.toLowerCase()));
+    for (const g of vivos) if (!ya.has(g.clave.toLowerCase())) { ya.add(g.clave.toLowerCase()); catalogo.push({ clave: g.clave, nombre: g.clave, monedas: g.monedas, img: g.img }); }
+    catalogo.sort((x, y) => x.monedas - y.monedas);
+  } catch { /* sin conexión todavía: solo los de la app */ }
+  $$('#tabla-regalos tbody tr').forEach((tr) => tr.querySelector('.r-clave').dispatchEvent(new Event('input')));
+  pintarCatalogo();
+  const dl = $('#lista-catalogo'); if (dl) dl.innerHTML = catalogo.map((g) => `<option value="${g.clave}">${g.nombre} · ${g.monedas} monedas</option>`).join('');
+}
+$('#buscar-regalo')?.addEventListener('input', () => pintarCatalogo());
+$('#tabla-regalos').addEventListener('click', (e) => { if (e.target.closest('.borrar')) setTimeout(pintarCatalogo); });
+
+function pintarFormulario() {
+  $('#tabla-regalos tbody').innerHTML = '';
+  // en el orden guardado (si lo ordenó a mano) o del más barato al más caro, que es como salen en el juego
+  ordenManual = cfg.orden_regalos === 'manual';
+  const filas = Object.entries(cfg.regalos || {});
+  if (!ordenManual) filas.sort(([, a], [, b]) => (Number(a.valor) || 0) - (Number(b.valor) || 0));
+  for (const [clave, r] of filas) anadirFila(clave, r);
+  pintarCatalogo();
+  pintarVentana();
+  $('#calidad').value = ['auto', 'alta', 'media', 'baja'].includes(cfg.calidad) ? cfg.calidad : 'auto';
+  $('#cam-distancia').value = ['cerca', 'normal', 'lejos', 'muy_lejos'].includes(cfg.camara?.distancia) ? cfg.camara.distancia : 'normal';
+  $('#cam-manos').checked = cfg.camara?.manos !== false;
+  const s = cfg.seguidores || { activado: true, accion: 'quitar', cantidad: 5 };
+  $('#seg-activado').checked = !!s.activado;
+  $('#seg-accion').innerHTML = opcionesAccion(s.accion || 'quitar');
+  $('#seg-cantidad').value = s.cantidad ?? 5;
+  $('#hud-regalos').checked = cfg.hud_regalos !== false;
+  pintarTamRegalos(cfg.tam_regalos);
+  $$('[data-p]').forEach((el) => { el.value = cfg.partida?.[el.dataset.p] ?? ''; });
+  const l = cfg.likes || {};
+  $('#likes-activado').checked = !!l.activado;
+  $('#likes-cada').value = l.cada ?? 100;
+  $('#likes-accion').innerHTML = opcionesAccion(l.accion || 'colgar');
+  $('#likes-cantidad').value = l.cantidad ?? 1;
+  $('#tt-usuario').value = cfg.tiktok_usuario || '';
+  $('#tt-clave').value = cfg.clave_euler || '';
+  $('#marca').value = /TU MARCA/.test(cfg.marca || '') ? 'Juego creado con TikJaleo.com' : (cfg.marca || '');
+}
+
+function leerFormulario() {
+  const nuevo = structuredClone(cfg);
+  nuevo.regalos = {};
+  for (const tr of $$('#tabla-regalos tbody tr')) {
+    const clave = tr.querySelector('.r-clave').value.trim();
+    if (!clave) continue;
+    const r = {
+      nombre: tr.querySelector('.r-nombre').value.trim() || clave,
+      emoji: tr.querySelector('.r-emoji').value.trim() || '🎁',
+      accion: tr.querySelector('.r-accion').value,
+      cantidad: Math.max(1, Number(tr.querySelector('.r-cantidad').value) || 1),
+      valor: Math.max(0, Number(tr.querySelector('.r-valor').value) || 0),
+    };
+    if (tr.dataset.id) r.id = tr.dataset.id;
+    const img = tr.dataset.img || imgCatalogo(clave);
+    if (img) r.img = img;
+    nuevo.regalos[clave] = r;
+  }
+  nuevo.hud_regalos = $('#hud-regalos').checked;
+  nuevo.tam_regalos = Number($('#tam-regalos').value) || 1;
+  nuevo.marca = $('#marca').value.trim().slice(0, 60);
+  nuevo.partida = { ...(cfg.partida || {}) };
+  $$('[data-p]').forEach((el) => {
+    nuevo.partida[el.dataset.p] = el.type === 'number' ? Number(el.value) : el.value;
+  });
+  nuevo.orden_regalos = ordenManual ? 'manual' : 'precio';
+  nuevo.calidad = $('#calidad').value;
+  nuevo.camara = { distancia: $('#cam-distancia').value, manos: $('#cam-manos').checked };
+  nuevo.ventana = leerVentana();
+  nuevo.seguidores = {
+    activado: $('#seg-activado').checked,
+    accion: $('#seg-accion').value,
+    cantidad: Math.max(1, Number($('#seg-cantidad').value) || 1),
+  };
+  nuevo.likes = {
+    activado: $('#likes-activado').checked,
+    cada: Math.max(1, Number($('#likes-cada').value) || 100),
+    accion: $('#likes-accion').value,
+    cantidad: Math.max(1, Number($('#likes-cantidad').value) || 1),
+  };
+  return nuevo;
+}
+
+async function guardarEnServidor(datos, silencioso = false) {
+  const r = await fetch('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(datos) });
+  const res = await r.json();
+  if (!r.ok) { aviso(res.error || 'No se pudo guardar', true); return false; }
+  cfg = datos;
+  if (!silencioso) aviso('✅ Cambios guardados: ya se aplican al juego');
+  if (/Electron/.test(navigator.userAgent)) window.open('/accion/ventana-juego', '_blank'); // si el juego está abierto, su ventana toma la forma nueva
+  pintarBotonesPrueba();
+  return true;
+}
+$('#guardar').onclick = async () => {
+  if (await guardarEnServidor(leerFormulario())) $('#guardado-msg').textContent = `Guardado a las ${new Date().toLocaleTimeString()}`;
+};
+
+// ---------- forma de la ventana del juego ----------
+let formatoElegido = '9:16';
+function pintarVentana() {
+  const v = cfg.ventana || {};
+  formatoElegido = v.formato || '9:16';
+  $('#ventana-ancho').value = v.ancho || 1080;
+  $('#ventana-alto').value = v.alto || 1920;
+  marcarFormato();
+}
+function marcarFormato() {
+  $$('#formatos .formato').forEach((b) => b.classList.toggle('activo', b.dataset.formato === formatoElegido));
+  $('#formato-medida').classList.toggle('oculto', formatoElegido !== 'personalizado');
+}
+$$('#formatos .formato').forEach((b) => { b.onclick = () => { formatoElegido = b.dataset.formato; marcarFormato(); }; });
+function leerVentana() {
+  return {
+    formato: formatoElegido,
+    ancho: Math.max(100, Number($('#ventana-ancho').value) || 1080),
+    alto: Math.max(100, Number($('#ventana-alto').value) || 1920),
+  };
+}
+
+// ---------- modo prueba ----------
+// Tamaño de los regalos de los laterales del juego: se guarda al soltar la barra y el juego cambia al momento
+function pintarTamRegalos(v) {
+  const k = Math.min(1.5, Math.max(0.6, Number(v) || 1));
+  $('#tam-regalos').value = k;
+  $('#tam-regalos-valor').textContent = Math.round(k * 100) + '%';
+}
+$('#tam-regalos').addEventListener('input', (e) => { $('#tam-regalos-valor').textContent = Math.round(e.target.value * 100) + '%'; });
+$('#tam-regalos').addEventListener('change', async (e) => {
+  cfg.tam_regalos = Number(e.target.value);
+  try {
+    const actual = await (await fetch('/api/config', { cache: 'no-store' })).json();
+    await fetch('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...actual, tam_regalos: cfg.tam_regalos }) });
+  } catch { /* se guardará con el botón Guardar */ }
+});
+
+function usuarioPrueba() { return $('#p-usuario').value.trim() || NOMBRES[Math.floor(Math.random() * NOMBRES.length)]; }
+function pintarBotonesPrueba() {
+  const cont = $('#p-regalos');
+  cont.innerHTML = '';
+  for (const [clave, r] of Object.entries(cfg.regalos || {})) {
+    const a = ACCIONES[accionReal(r.accion)];
+    const b = document.createElement('button');
+    b.className = a ? a.bando : '';
+    b.innerHTML = '<span class="em"></span><span class="nom"></span><small></small>';
+    const img = r.img || imgCatalogo(clave);
+    if (img) b.querySelector('.em').innerHTML = `<img src="${srcRegalo(img)}" alt="">`;
+    else b.querySelector('.em').textContent = r.emoji || '🎁';
+    b.querySelector('.nom').textContent = `${r.nombre || clave} (${r.valor ?? 1} 🪙)`;
+    b.querySelector('small').textContent = a ? a.efecto(r.cantidad || 1) : r.accion;
+    b.onclick = () => enviar({ tipo: 'simular_regalo', regalo: clave, usuario: usuarioPrueba(), repeticiones: Number($('#p-combo').value) || 1 });
+    cont.appendChild(b);
+  }
+}
+$('#p-likes').onclick = () => enviar({ tipo: 'simular_likes', usuario: usuarioPrueba(), cantidad: 100 });
+$('#p-seguidor').onclick = () => enviar({ tipo: 'simular_seguidor', usuario: usuarioPrueba() });
+$$('[data-orden]').forEach((b) => { b.onclick = () => enviar({ tipo: 'control', orden: b.dataset.orden }); });
+
+// =====================================================================
+//  Batalla de muñecos (segundo juego): sus regalos son de un equipo
+// =====================================================================
+const URL_BATALLA = `${location.origin}/batalla/`;
+const ACCIONES_BATALLA = {
+  bola: 'Lanzar bolas', reparar: 'Reparar su muñeco', bolazo: 'Bola gigante', escudo: 'Escudo de hielo', avalancha: 'Avalancha',
+  win_mas: '🏆 Sumar wins a este equipo', win_menos: '💔 Quitar wins a este equipo',
+};
+$('#url-batalla').textContent = URL_BATALLA;
+$('#copiar-batalla').onclick = async () => { await navigator.clipboard.writeText(URL_BATALLA); aviso('Enlace copiado'); };
+const abrirBatalla = () => window.open(URL_BATALLA + '?prueba', 'batalla');
+$('#jugar-batalla').onclick = siActiva(abrirBatalla);
+$('#jugar-batalla-config').onclick = siActiva(abrirBatalla);
+$('#configurar-batalla').onclick = () => irA('batalla');
+// la noche del yeti (en fase de prueba)
+const URL_YETI = `${location.origin}/yeti/`;
+$('#url-yeti').textContent = URL_YETI;
+$('#copiar-yeti').onclick = async () => { await navigator.clipboard.writeText(URL_YETI); aviso('Enlace copiado'); };
+$('#jugar-yeti').onclick = siActiva(() => window.open(URL_YETI, 'yeti'));
+$$('.volver-juegos').forEach((b) => { b.onclick = () => irA('juegos'); });
+
+function filaBatalla(clave = '', r = { equipo: 'rojo', accion: 'bola', cantidad: 1, valor: 1, nombre: '' }) {
+  const tr = document.createElement('tr');
+  tr.innerHTML = `
+    <td class="r-img"></td>
+    <td><input class="b-clave" placeholder="Rose" list="lista-catalogo"></td>
+    <td><input class="b-nombre" placeholder="Rosa"></td>
+    <td><select class="b-equipo"><option value="rojo">🔴 Rojo</option><option value="azul">🔵 Azul</option></select></td>
+    <td><select class="b-accion">${Object.entries(ACCIONES_BATALLA).map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}</select></td>
+    <td><input class="b-cantidad" type="number" min="1"></td>
+    <td><input class="b-valor" type="number" min="0"></td>
+    <td><button class="sec b-probar" title="Probar este regalo">▶</button></td>
+    <td><button class="borrar" title="Quitar">✕</button></td>`;
+  tr.querySelector('.b-clave').value = clave;
+  tr.querySelector('.b-nombre').value = r.nombre || '';
+  tr.querySelector('.b-equipo').value = r.equipo === 'azul' ? 'azul' : 'rojo';
+  tr.querySelector('.b-accion').value = ACCIONES_BATALLA[r.accion] ? r.accion : 'bola';
+  tr.querySelector('.b-cantidad').value = r.cantidad ?? 1;
+  tr.querySelector('.b-valor').value = r.valor ?? 1;
+  tr.dataset.emoji = r.emoji || '🎁';
+  if (r.img) tr.dataset.img = r.img;
+  const ponerImagen = () => {
+    const clave = tr.querySelector('.b-clave').value.trim();
+    const g = catalogo.find((x) => x.clave.toLowerCase() === clave.toLowerCase());
+    const img = tr.dataset.img || g?.img;
+    tr.querySelector('.r-img').innerHTML = img ? `<img src="${srcRegalo(img)}" alt="">` : '';
+  };
+  tr.querySelector('.b-clave').oninput = () => {
+    delete tr.dataset.img;
+    // al elegir un regalo del catálogo se rellenan su nombre y sus monedas
+    const g = catalogo.find((x) => x.clave.toLowerCase() === tr.querySelector('.b-clave').value.trim().toLowerCase());
+    if (g) { if (!tr.querySelector('.b-nombre').value) tr.querySelector('.b-nombre').value = g.nombre; tr.querySelector('.b-valor').value = g.monedas; }
+    ponerImagen();
+  };
+  ponerImagen();
+  const colorear = () => { tr.className = tr.querySelector('.b-equipo').value; };
+  tr.querySelector('.b-equipo').onchange = colorear;
+  colorear();
+  tr.querySelector('.borrar').onclick = () => tr.remove();
+  tr.querySelector('.b-probar').onclick = siActiva(async () => {
+    const clave = tr.querySelector('.b-clave').value.trim();
+    if (!clave) return aviso('Escribe primero el nombre en TikTok', true);
+    // se guarda antes para que la prueba use lo que ves en pantalla
+    if (!(await guardarBatalla(true))) return;
+    enviar({ tipo: 'simular_regalo', regalo: clave, usuario: usuarioPrueba(), repeticiones: 1 });
+    aviso('Regalo enviado al juego (ábrelo con ▶ Jugar para verlo)');
+  });
+  $('#tabla-batalla tbody').appendChild(tr);
+}
+$('#bt-anadir').onclick = () => filaBatalla();
+$('#bt-cero').onclick = () => { $('#bt-rojo').value = 0; $('#bt-azul').value = 0; guardarVictorias('Marcador a 0 – 0'); };
+// +1 / −1 victorias: se guarda al momento y el juego lo enseña (solo cambia el marcador, no lo demás que estés editando)
+$$('.bt-vic').forEach((b) => {
+  b.onclick = () => {
+    const inp = $('#bt-' + b.dataset.eq);
+    inp.value = Math.max(0, (Number(inp.value) || 0) + Number(b.dataset.d));
+    guardarVictorias(`${b.dataset.eq === 'rojo' ? '🔴 Rojo' : '🔵 Azul'}: ${inp.value} victorias`);
+  };
+});
+async function guardarVictorias(texto) {
+  try {
+    const actual = await (await fetch('/api/config', { cache: 'no-store' })).json();
+    const marcador = { rojo: Math.max(0, Math.round(Number($('#bt-rojo').value) || 0)), azul: Math.max(0, Math.round(Number($('#bt-azul').value) || 0)) };
+    const ok = await guardarEnServidor({ ...actual, batalla: { ...(actual.batalla || {}), marcador } }, true);
+    if (ok) aviso(texto);
+  } catch { aviso('No se pudo guardar', true); }
+}
+
+let formatoBatalla = '9:16';
+function marcarFormatoBatalla() {
+  $$('#bt-formatos .formato').forEach((x) => x.classList.toggle('activo', x.dataset.formato === formatoBatalla));
+  $('#bt-formato-medida').classList.toggle('oculto', formatoBatalla !== 'personalizado');
+}
+$$('#bt-formatos .formato').forEach((x) => { x.onclick = () => { formatoBatalla = x.dataset.formato; marcarFormatoBatalla(); }; });
+function pintarBatalla() {
+  const b = cfg.batalla || {};
+  $('#lista-catalogo').innerHTML = catalogo.map((g) => `<option value="${g.clave}">${g.nombre} · ${g.monedas} monedas</option>`).join('');
+  $('#bt-rojo').value = b.marcador?.rojo ?? 0;
+  $('#bt-azul').value = b.marcador?.azul ?? 0;
+  $('#bt-vida').value = b.vida ?? 100;
+  $('#bt-dano').value = b.dano_bola ?? 2;
+  $('#bt-reinicio').value = b.reinicio_segundos ?? 9;
+  $('#bt-cuenta').value = b.cuenta_atras ?? 20;
+  // forma de la ventana de la batalla (si no tiene, la misma que el árbol)
+  const v = b.ventana || cfg.ventana || {};
+  formatoBatalla = v.formato || '9:16';
+  $('#bt-ventana-ancho').value = v.ancho || 1080;
+  $('#bt-ventana-alto').value = v.alto || 1920;
+  marcarFormatoBatalla();
+  $('#tabla-batalla tbody').innerHTML = '';
+  const filas = Object.entries(b.regalos || {}).sort(([, x], [, y]) => (Number(x.valor) || 0) - (Number(y.valor) || 0) || (x.equipo > y.equipo ? 1 : -1));
+  for (const [clave, r] of filas) filaBatalla(clave, r);
+}
+function leerBatalla() {
+  const regalos = {};
+  for (const tr of $$('#tabla-batalla tbody tr')) {
+    const clave = tr.querySelector('.b-clave').value.trim();
+    if (!clave) continue;
+    const g = catalogo.find((x) => x.clave.toLowerCase() === clave.toLowerCase());
+    const r = {
+      equipo: tr.querySelector('.b-equipo').value,
+      accion: tr.querySelector('.b-accion').value,
+      cantidad: Math.max(1, Number(tr.querySelector('.b-cantidad').value) || 1),
+      nombre: tr.querySelector('.b-nombre').value.trim() || g?.nombre || clave,
+      emoji: tr.dataset.emoji || '🎁',
+      valor: Math.max(0, Number(tr.querySelector('.b-valor').value) || 0),
+    };
+    const img = tr.dataset.img || g?.img;
+    if (img) r.img = img;
+    regalos[clave] = r;
+  }
+  return {
+    vida: Math.min(10000, Math.max(10, Number($('#bt-vida').value) || 100)),
+    dano_bola: Math.max(0.1, Number($('#bt-dano').value) || 2),
+    reinicio_segundos: Math.min(60, Math.max(4, Number($('#bt-reinicio').value) || 9)),
+    cuenta_atras: Math.min(120, Math.max(0, Math.round(Number($('#bt-cuenta').value ?? 20)))),
+    marcador: { rojo: Math.max(0, Math.round(Number($('#bt-rojo').value) || 0)), azul: Math.max(0, Math.round(Number($('#bt-azul').value) || 0)) },
+    regalos,
+    ventana: { formato: formatoBatalla, ancho: Math.max(100, Number($('#bt-ventana-ancho').value) || 1080), alto: Math.max(100, Number($('#bt-ventana-alto').value) || 1920) },
+  };
+}
+// se guarda sobre la configuración del momento (así no pisa lo que cambió el árbol o el juego)
+async function guardarBatalla(silencioso = false) {
+  try {
+    const actual = await (await fetch('/api/config', { cache: 'no-store' })).json();
+    const ok = await guardarEnServidor({ ...actual, batalla: leerBatalla() }, silencioso);
+    if (ok && /Electron/.test(navigator.userAgent)) window.open('/accion/ventana-juego', '_blank'); // la ventana abierta toma la forma nueva
+    if (ok && !silencioso) $('#bt-guardado-msg').textContent = `Guardado a las ${new Date().toLocaleTimeString()}`;
+    return ok;
+  } catch { aviso('No se pudo guardar', true); return false; }
+}
+$('#bt-guardar').onclick = () => guardarBatalla();
+
+// ---------- arranque ----------
+(async () => {
+  cfg = await (await fetch('/api/config', { cache: 'no-store' })).json();
+  await cargarCatalogo();
+  pintarFormulario();
+  pintarBatalla();
+  pintarBotonesPrueba();
+  conectarWS();
+})();
+
+// ---------- Guía de bienvenida: sale la primera vez; se salta con un clic, con Esc o pulsando fuera ----------
+const guia = { paso: 0, pasos: [...document.querySelectorAll('.guia-paso')] };
+function pintarGuia() {
+  guia.pasos.forEach((p, i) => p.classList.toggle('activo', i === guia.paso));
+  $('#guia-puntos').innerHTML = guia.pasos.map((_, i) => `<span class="${i === guia.paso ? 'activo' : ''}"></span>`).join('');
+  $('#guia-atras').style.visibility = guia.paso ? 'visible' : 'hidden';
+  const ultimo = guia.paso === guia.pasos.length - 1;
+  $('#guia-siguiente').textContent = guia.paso === 0 ? 'Empezar →' : ultimo ? '¡Listo! 🎉' : 'Siguiente →';
+  $('#guia-ir').classList.toggle('oculto', !guia.pasos[guia.paso].dataset.ir);
+}
+function abrirGuia() { guia.paso = 0; pintarGuia(); $('#guia').classList.remove('oculto'); }
+function cerrarGuia() { $('#guia').classList.add('oculto'); localStorage.setItem('guia_vista', '1'); }
+$('#guia-saltar').onclick = cerrarGuia;
+$('#guia').addEventListener('click', (e) => { if (e.target.id === 'guia') cerrarGuia(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#guia').classList.contains('oculto')) cerrarGuia(); });
+$('#guia-atras').onclick = () => { guia.paso = Math.max(0, guia.paso - 1); pintarGuia(); };
+$('#guia-siguiente').onclick = () => { if (guia.paso >= guia.pasos.length - 1) return cerrarGuia(); guia.paso++; pintarGuia(); };
+$('#guia-ir').onclick = () => { irA(guia.pasos[guia.paso].dataset.ir); cerrarGuia(); };
+$('#ver-guia').onclick = abrirGuia;
+if (!localStorage.getItem('guia_vista')) setTimeout(() => { if ($('#obligatoria').classList.contains('oculto')) abrirGuia(); }, 600);
+
+$('#contactar').onclick = () => window.open('mailto:soporte@tikjaleo.com?subject=Ayuda%20TikJaleo');
