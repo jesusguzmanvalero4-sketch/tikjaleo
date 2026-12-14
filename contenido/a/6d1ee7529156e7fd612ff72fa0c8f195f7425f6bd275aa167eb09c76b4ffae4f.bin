@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Batalla de muñecos</title>
+  <link rel="stylesheet" href="estilo.css">
+  <script type="importmap">
+    { "imports": { "three": "/lib/three.module.js", "three/addons/": "/jsm/" } }
+  </script>
+</head>
+<body>
+  <canvas id="escena"></canvas>
+
+  <div id="hud">
+    <header id="cabecera">
+      <div id="marcador">
+        <div class="placa">
+          <div class="eq rojo"><span class="nombre">ROJO</span><span class="puntos" id="pts-rojo">0</span></div>
+          <div class="centro"><span class="copo">❄</span><span class="vs">VS</span><span class="copo">❄</span></div>
+          <div class="eq azul"><span class="puntos" id="pts-azul">0</span><span class="nombre">AZUL</span></div>
+        </div>
+      </div>
+      <div id="barras">
+        <div class="barra rojo"><div class="fondo"><div class="perdida" id="perdida-rojo"></div><div class="vida" id="vida-rojo"></div></div><b id="num-rojo">100</b></div>
+        <div class="barra azul"><b id="num-azul">100</b><div class="fondo"><div class="perdida" id="perdida-azul"></div><div class="vida" id="vida-azul"></div></div></div>
+      </div>
+      <div id="ronda">Ronda 1</div>
+      <div id="sello"><span class="s-tik">Tik</span><span class="s-jaleo">Jaleo</span><span class="s-com">.com</span></div>
+    </header>
+
+    <div class="leyenda rojo" id="leyenda-rojo"></div>
+    <div class="leyenda azul" id="leyenda-azul"></div>
+
+    <aside class="ranking rojo" id="rank-rojo"><h3>Equipo rojo</h3><ol></ol></aside>
+    <aside class="ranking azul" id="rank-azul"><h3>Equipo azul</h3><ol></ol></aside>
+
+    <div id="etiquetas"></div>
+    <div id="popups"></div>
+    <div class="cuenta rojo oculto" id="cuenta-rojo"><div class="c-txt">¡SE CAE!</div><div class="c-num">20</div><div class="c-sub">Repara para salvarlo</div></div>
+    <div class="cuenta azul oculto" id="cuenta-azul"><div class="c-txt">¡SE CAE!</div><div class="c-num">20</div><div class="c-sub">Repara para salvarlo</div></div>
+
+    <div id="banner" class="oculto">
+      <div class="b-titulo"></div>
+      <div class="b-sub"></div>
+      <div class="b-extra"></div>
+    </div>
+
+    <div id="aviso-sonido" class="oculto">🔊 Haz clic aquí para activar el sonido</div>
+    <div id="teclas" class="oculto"></div>
+  </div>
+
+  <!-- Menú (Esc): el juego sigue en marcha mientras está abierto -->
+  <div id="menu" class="oculto">
+    <div class="m-caja">
+      <div class="m-cabeza"><h2>⛄ Batalla de muñecos</h2><button class="m-x" id="m-cerrar" title="Cerrar (Esc)">✕</button></div>
+      <nav class="m-pestanas">
+        <button data-tab="marcador" class="activa">🏆 Marcador</button>
+        <button data-tab="partida">⚔️ Partida</button>
+        <button data-tab="pantalla">🖥️ Pantalla</button>
+        <button data-tab="pruebas">🎁 Pruebas</button>
+      </nav>
+
+      <section class="m-sec activa" data-tab="marcador">
+        <p class="m-nota">Las victorias se guardan aunque cierres el juego.</p>
+        <div class="m-fila rojo"><span>🔴 Victorias rojo</span><span class="m-bot"><button data-win="rojo" data-d="-1">−</button><b id="m-win-rojo">0</b><button data-win="rojo" data-d="1">+</button></span></div>
+        <div class="m-fila azul"><span>🔵 Victorias azul</span><span class="m-bot"><button data-win="azul" data-d="-1">−</button><b id="m-win-azul">0</b><button data-win="azul" data-d="1">+</button></span></div>
+        <div class="m-fila"><span>Empezar el marcador de cero</span><span class="m-bot"><button class="m-texto" id="m-win-cero">Poner a 0 – 0</button></span></div>
+      </section>
+
+      <section class="m-sec" data-tab="partida">
+        <div class="m-fila"><span>Vida de cada muñeco</span><span class="m-bot"><button data-num="vida" data-d="-10">−</button><b id="m-vida">100</b><button data-num="vida" data-d="10">+</button></span></div>
+        <div class="m-fila"><span>Daño de cada bola</span><span class="m-bot"><button data-num="dano_bola" data-d="-0.5">−</button><b id="m-dano_bola">2</b><button data-num="dano_bola" data-d="0.5">+</button></span></div>
+        <div class="m-fila"><span>Cuenta atrás al llegar a 0 (s)</span><span class="m-bot"><button data-num="cuenta_atras" data-d="-5">−</button><b id="m-cuenta_atras">20</b><button data-num="cuenta_atras" data-d="5">+</button></span></div>
+        <div class="m-fila"><span>Segundos entre rondas</span><span class="m-bot"><button data-num="reinicio_segundos" data-d="-1">−</button><b id="m-reinicio_segundos">9</b><button data-num="reinicio_segundos" data-d="1">+</button></span></div>
+        <p class="m-nota">La vida nueva se usa desde la siguiente ronda.</p>
+        <div class="m-fila"><span>Muñecos nuevos (siguiente ronda ya)</span><span class="m-bot"><button class="m-texto" id="m-ronda">⟳ Nueva ronda</button></span></div>
+        <div class="m-fila"><span>Empezar todo de cero (ronda 1 y ranking)</span><span class="m-bot"><button class="m-texto" id="m-reset">↺ Reiniciar</button></span></div>
+        <div class="m-fila"><span>Pausa</span><span class="m-bot"><button class="m-texto" id="m-pausa">⏸ Pausar</button></span></div>
+      </section>
+
+      <section class="m-sec" data-tab="pantalla">
+        <div class="m-fila"><span>Calidad gráfica</span><span class="m-bot m-opciones" id="m-calidad">
+          <button data-cal="auto">Auto</button><button data-cal="alta">Alta</button><button data-cal="media">Media</button><button data-cal="baja">Baja</button></span></div>
+        <div class="m-fila"><span>Volumen</span><span class="m-bot"><input type="range" id="m-volumen" min="0" max="1" step="0.05"><b id="m-volumen-v">70%</b></span></div>
+        <div class="m-fila"><span>Mostrar los regalos de los lados</span><span class="m-bot"><input type="checkbox" id="m-hud"></span></div>
+        <div class="m-fila"><span>Mostrar el ranking de cada equipo</span><span class="m-bot"><input type="checkbox" id="m-ranking"></span></div>
+        <div class="m-fila"><span>Mover y cambiar el tamaño de los carteles</span><span class="m-bot"><button class="m-texto" id="m-mover">✥ Colocar</button></span></div>
+      </section>
+
+      <section class="m-sec" data-tab="pruebas">
+        <p class="m-nota">Prueba los regalos sin estar en directo (también con las teclas).</p>
+        <div id="m-pruebas"></div>
+      </section>
+
+      <p class="m-nota m-pie">El juego sigue en marcha con el menú abierto · <b>Esc</b> abre y cierra</p>
+    </div>
+  </div>
+
+  <div id="carga">
+    <div class="c-titulo">⛄ Batalla de muñecos</div>
+    <div class="c-barra"><div id="carga-barra"></div></div>
+    <div class="c-sub">Haciendo los muñecos de nieve…</div>
+  </div>
+
+  <script type="module" src="batalla.js"></script>
+</body>
+</html>

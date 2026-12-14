@@ -1,0 +1,3028 @@
+// =====================================================================
+//  LA NOCHE DEL YETI — juego para TikTok LIVE
+//  Un yeti gigante en el bosque nevado. El streamer le tira bolas de nieve
+//  (clic o ESPACIO) para bajarle la vida; los villanos se la suben con regalos.
+//  Con vida 0 se cae y agoniza: cuenta atrás de 30 s. Si alguien le cura, revive
+//  furioso; si llega a 0, el streamer suma una win y sale otro yeti más fuerte.
+// =====================================================================
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { Sonidos } from '/juego/sonidos.js'; import { crearEditorOverlays } from '/juego/mover.js';
+
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => [...document.querySelectorAll(s)];
+const rand = (a, b) => a + Math.random() * (b - a);
+const elegir = (arr) => arr[Math.floor(Math.random() * arr.length)];
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+
+// ---------------------------------------------------------------------
+//  Configuración (se edita en la app: Configurar · La noche del yeti)
+// ---------------------------------------------------------------------
+const POR_DEFECTO = {
+  vida: 300,
+  dano_bola: 1,
+  cuenta_atras: 30,
+  crecer: 25,            // % más de vida en cada yeti nuevo
+  reinicio_segundos: 9,
+  wins: 0,
+  regalos: {
+    'Rose':        { accion: 'curar', cantidad: 5, nombre: 'Rosa', emoji: '🌹', valor: 1, img: 'rose' },
+    'TikTok':      { accion: 'bolas', cantidad: 3, nombre: 'TikTok', emoji: '🎵', valor: 1, img: 'tiktok' },
+    'Finger Heart': { accion: 'curar', cantidad: 25, nombre: 'Corazón', emoji: '🫰', valor: 5, img: 'finger-heart' },
+    'Ice cream':   { accion: 'bolas', cantidad: 15, nombre: 'Helado grande', emoji: '🍦', valor: 5, img: 'ice-cream' },
+    'Rosa':        { accion: 'curar', cantidad: 60, nombre: 'Ramo de rosas', emoji: '💐', valor: 10, img: 'rosa' },
+    'Hi bear':     { accion: 'bolazo', cantidad: 25, nombre: 'Osito hola', emoji: '🧸', valor: 10, img: 'hi-bear' },
+    'Doughnut':    { accion: 'escudo', cantidad: 10, nombre: 'Donut', emoji: '🍩', valor: 30, img: 'doughnut' },
+    'Capybara':    { accion: 'bolazo', cantidad: 80, nombre: 'Capibara', emoji: '🦫', valor: 30, img: 'capybara' },
+    'Hand Hearts': { accion: 'curar', cantidad: 400, nombre: 'Manos corazón', emoji: '🫶', valor: 100, img: 'hand-hearts' },
+    'Confetti':    { accion: 'avalancha', cantidad: 300, nombre: 'Confeti', emoji: '🎊', valor: 100, img: 'confetti' },
+    'Galaxy':      { accion: 'curar', cantidad: 3000, nombre: 'Galaxia', emoji: '🌌', valor: 1000, img: 'galaxy' },
+    'Disco ball':  { accion: 'avalancha', cantidad: 2500, nombre: 'Bola de discoteca', emoji: '🪩', valor: 1000, img: 'disco-ball' },
+  },
+};
+// bando: 'villano' ayuda al yeti, 'heroe' ayuda al streamer
+const ACCIONES = {
+  curar:     { bando: 'villano', texto: (u, n) => `😈 ${u} curó al yeti (+${n.toLocaleString('es-ES')})`, efecto: (c) => `Cura +${c.toLocaleString('es-ES')}` },
+  escudo:    { bando: 'villano', texto: (u, n) => `🛡️ ${u} le puso armadura de hielo (${n} s)`, efecto: (c) => `Armadura ${c} s` },
+  win_menos: { bando: 'villano', texto: (u, n) => `💔 ${u} quitó ${n === 1 ? 'una win' : n + ' wins'}`, efecto: (c) => c === 1 ? '−1 win' : `−${c} wins` },
+  bolas:     { bando: 'heroe', texto: (u, n) => `${u} tiró ${n === 1 ? 'una bola' : n + ' bolas'}`, efecto: (c) => c === 1 ? 'Tira 1 bola' : `Tira ${c} bolas` },
+  bolazo:    { bando: 'heroe', texto: (u) => `☄️ ¡BOLAZO GIGANTE DE ${u}!`, efecto: (c) => `Bola gigante −${c.toLocaleString('es-ES')}` },
+  avalancha: { bando: 'heroe', texto: (u) => `🏔️ ¡AVALANCHA DE ${u}!`, efecto: (c) => `Avalancha −${c.toLocaleString('es-ES')}` },
+  win_mas:   { bando: 'heroe', texto: (u, n) => `🏆 ${u} sumó ${n === 1 ? 'una win' : n + ' wins'}`, efecto: (c) => c === 1 ? '+1 win' : `+${c} wins` },
+};
+let CFG = { calidad: 'auto', sonido: { volumen: 0.7 }, yeti: structuredClone(POR_DEFECTO) };
+const Y = () => CFG.yeti;
+function aplicarConfig(c) {
+  const y = c.yeti || {};
+  CFG = { ...c, yeti: { ...POR_DEFECTO, ...y, regalos: y.regalos || POR_DEFECTO.regalos } };
+  sonidos.configurar(CFG);
+  pintarWins();
+  pintarLeyenda(); editorOverlays?.aplicar(c.overlays?.yeti);
+  aplicarCalidad();
+  if ($('#m-hud')) { aplicarVisibles(); if (menuAbierto()) pintarMenu(); }
+}
+
+// ---------------------------------------------------------------------
+//  Sonidos (generados por código)
+// ---------------------------------------------------------------------
+class SonidosYeti extends Sonidos {
+  rugido(f = 1) {
+    this.ruido(1.1 * f, { vol: 0.45 * Math.min(f, 1.4), filtro: 'lowpass', freq: 650, hasta: 140, q: 4 });
+    this.tono(92, 1.05 * f, { tipo: 'sawtooth', vol: 0.2, hasta: 55, ataque: 0.08 });
+    this.tono(138, 0.95 * f, { tipo: 'sawtooth', vol: 0.11, hasta: 70, ataque: 0.1, cuando: 0.04 });
+    this.tono(61, 1.1 * f, { tipo: 'square', vol: 0.07, hasta: 40, ataque: 0.1 });
+  }
+  jadeo(k = 1) {
+    this.ruido(0.55, { vol: 0.16 * k, filtro: 'lowpass', freq: 520, hasta: 180, ataque: 0.05 });
+    this.tono(70, 0.5, { tipo: 'sawtooth', vol: 0.04 * k, hasta: 52, ataque: 0.06 });
+  }
+  pisada(k = 1) {
+    this.tono(52, 0.35, { vol: 0.55 * k, hasta: 28 });
+    this.ruido(0.3, { vol: 0.35 * k, filtro: 'lowpass', freq: 260, hasta: 70 });
+  }
+  gemido() {
+    this.tono(150, 1.0, { tipo: 'sawtooth', vol: 0.1, hasta: 75, ataque: 0.15 });
+    this.ruido(0.9, { vol: 0.12, filtro: 'lowpass', freq: 420, hasta: 120, q: 3 });
+  }
+  lanzar() { this.ruido(0.22, { vol: 0.12, filtro: 'bandpass', freq: 700, hasta: 2600, q: 1.2 }); }
+  impacto(f = 1) {
+    this.ruido(0.16 + f * 0.1, { vol: 0.35 + f * 0.25, filtro: 'lowpass', freq: 1400, hasta: 180 });
+    this.tono(140, 0.14, { vol: 0.25 * f, hasta: 55 });
+  }
+  bolazo() {
+    this.ruido(0.7, { vol: 0.9, filtro: 'lowpass', freq: 900, hasta: 60 });
+    this.tono(80, 0.6, { vol: 0.6, hasta: 30 });
+  }
+  hielo() {
+    for (let i = 0; i < 5; i++) this.tono(1800 + Math.random() * 2200, 0.12, { tipo: 'triangle', vol: 0.06, cuando: i * 0.03 });
+    this.ruido(0.15, { vol: 0.15, filtro: 'highpass', freq: 3000 });
+  }
+  escudo() {
+    this.tono(600, 0.5, { tipo: 'triangle', vol: 0.12, hasta: 1500 });
+    this.tono(900, 0.6, { tipo: 'sine', vol: 0.08, cuando: 0.05, hasta: 2200 });
+  }
+  reparar() {
+    this.ruido(0.35, { vol: 0.08, filtro: 'highpass', freq: 2500 });
+    [660, 880, 1175].forEach((f, i) => this.tono(f, 0.2, { tipo: 'sine', vol: 0.1, cuando: i * 0.08 }));
+  }
+  caePieza() { this.tono(320, 0.12, { tipo: 'triangle', vol: 0.12, hasta: 160 }); }
+  derrumbe() {
+    this.ruido(1.6, { vol: 0.9, filtro: 'lowpass', freq: 700, hasta: 50 });
+    this.tono(60, 1.2, { vol: 0.5, hasta: 28 });
+    for (let i = 0; i < 4; i++) this.ruido(0.3, { vol: 0.4, filtro: 'lowpass', freq: 500, hasta: 90, cuando: 0.35 + i * 0.28 });
+  }
+  avalancha() { this.ruido(2.2, { vol: 0.7, filtro: 'lowpass', freq: 300, hasta: 900 }); }
+  // cuenta atrás: tic normal y, en los últimos 5, un golpe grave tipo latido
+  tic(final) {
+    if (final) { this.tono(110, 0.28, { vol: 0.5, hasta: 55 }); this.tono(90, 0.22, { vol: 0.35, hasta: 45, cuando: 0.22 }); this.tono(1320, 0.08, { tipo: 'square', vol: 0.05 }); }
+    else this.tono(1050, 0.06, { tipo: 'square', vol: 0.045 });
+  }
+  alarma() { [880, 660, 880, 660].forEach((f, i) => this.tono(f, 0.14, { tipo: 'square', vol: 0.06, cuando: i * 0.16 })); }
+  salvado() { [523, 784, 1046, 1568].forEach((f, i) => this.tono(f, 0.22, { tipo: 'triangle', vol: 0.1, cuando: i * 0.07 })); }
+  punto() { [523, 659, 784, 1046].forEach((f, i) => this.tono(f, 0.25, { tipo: 'square', vol: 0.06, cuando: i * 0.09 })); }
+}
+const sonidos = new SonidosYeti();
+
+// ---------------------------------------------------------------------
+//  Escena
+// ---------------------------------------------------------------------
+const canvas = $('#escena');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.82;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+const scene = new THREE.Scene();
+{
+  const cv = document.createElement('canvas'); cv.width = 4; cv.height = 512;
+  const g = cv.getContext('2d'); const gr = g.createLinearGradient(0, 0, 0, 512);
+  gr.addColorStop(0, '#02040b'); gr.addColorStop(0.5, '#070e20'); gr.addColorStop(1, '#0d1730');
+  g.fillStyle = gr; g.fillRect(0, 0, 4, 512);
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace;
+  scene.background = t;
+}
+scene.fog = new THREE.Fog(0x070d1c, 8, 70);
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.14;
+
+const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 320);
+const sol = new THREE.DirectionalLight(0x9db8ff, 0.75); // de noche: la luna hace sombras
+sol.position.set(2.5, 4.5, 5);
+sol.castShadow = true;
+Object.assign(sol.shadow.camera, { left: -3.2, right: 3.2, top: 3.2, bottom: -1.2, near: 1, far: 16 });
+sol.shadow.bias = -0.0003; sol.shadow.normalBias = 0.02; sol.shadow.radius = 5;
+scene.add(sol);
+const luna = new THREE.DirectionalLight(0x7f9fe0, 0.9);
+luna.position.set(-1.5, 3, -5);
+scene.add(luna);
+scene.add(new THREE.HemisphereLight(0x3a4f86, 0x4a5670, 0.22));
+
+// ---------- ruido para el terreno ----------
+function hash3(x, y, z) {
+  let h = (x * 374761393 + y * 668265263 + z * 2147483647) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+}
+function ruido(x, y, z) {
+  const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z);
+  const xf = x - xi, yf = y - yi, zf = z - zi;
+  const s = (t) => t * t * (3 - 2 * t);
+  const u = s(xf), v = s(yf), w = s(zf);
+  const l = (a, b, t) => a + (b - a) * t;
+  const c = (dx, dy, dz) => hash3(xi + dx, yi + dy, zi + dz);
+  return l(l(l(c(0, 0, 0), c(1, 0, 0), u), l(c(0, 1, 0), c(1, 1, 0), u), v),
+           l(l(c(0, 0, 1), c(1, 0, 1), u), l(c(0, 1, 1), c(1, 1, 1), u), v), w) * 2 - 1;
+}
+const fbm = (x, y, z, oct = 4) => { let a = 0, f = 1, amp = 0.5; for (let i = 0; i < oct; i++) { a += amp * ruido(x * f, y * f, z * f); f *= 2.03; amp *= 0.5; } return a; };
+
+// ---------- materiales ----------
+function nieveBrillante(mat) {
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vMundo;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvMundo = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying vec3 vMundo;
+        float hs(vec3 p){ p = fract(p * 0.3183099 + vec3(0.71, 0.113, 0.419)); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }`)
+      .replace('#include <dithering_fragment>', `#include <dithering_fragment>
+        float semilla = hs(floor(vMundo * 240.0));
+        vec3 vista = normalize(cameraPosition - vMundo);
+        float destello = step(0.985, semilla) * pow(max(0.0, sin(dot(vista, vec3(semilla * 40.0, semilla * 23.0, semilla * 57.0)) * 3.0)), 24.0);
+        gl_FragColor.rgb += vec3(0.9, 0.95, 1.0) * destello * 1.4;`);
+  };
+  return mat;
+}
+const matNieve = nieveBrillante(new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.68, sheen: 0.3, sheenRoughness: 0.55, sheenColor: new THREE.Color(0xcfe2ff), clearcoat: 0.18, clearcoatRoughness: 0.35, specularIntensity: 0.6 }));
+const matSuelo = nieveBrillante(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75 }));
+const matCarbon = new THREE.MeshPhysicalMaterial({ color: 0x080707, roughness: 0.55, clearcoat: 0.6, clearcoatRoughness: 0.25, envMapIntensity: 0.4 });
+const matZanahoria = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.48, clearcoat: 0.35, clearcoatRoughness: 0.45, sheen: 0.3, sheenColor: new THREE.Color(0xffb070) });
+const matCorteza = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 });
+const matTela = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 });
+
+// ---------- suelo, pinos, cielo ----------
+{
+  const geo = new THREE.PlaneGeometry(150, 150, 520, 520);
+  geo.rotateX(-Math.PI / 2);
+  const p = geo.attributes.position, cols = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), z = p.getZ(i);
+    p.setY(i, alturaSuelo(x, z));
+    const k = 0.93 + fbm(x * 1.2, 5, z * 1.2, 2) * 0.06;
+    cols[i * 3] = 0.66 * k; cols[i * 3 + 1] = 0.74 * k; cols[i * 3 + 2] = 0.9 * k;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+  geo.computeVertexNormals();
+  const suelo = new THREE.Mesh(geo, matSuelo);
+  suelo.receiveShadow = true;
+  scene.add(suelo);
+
+  // pinos nevados al fondo (ramas de agujas con nieve encima de cada rama)
+  construirBosque();
+  // estrellas (la luna se crea al arrancar)
+
+  const N = 500, pe = new Float32Array(N * 3);
+  for (let i = 0; i < N; i++) {
+    const a = rand(-1.4, 1.4), el = rand(0.32, 1.25);
+    pe[i * 3] = Math.sin(a) * 150; pe[i * 3 + 1] = Math.sin(el) * 110; pe[i * 3 + 2] = -Math.cos(a) * 150;
+  }
+  const ge = new THREE.BufferGeometry(); ge.setAttribute('position', new THREE.BufferAttribute(pe, 3));
+  scene.add(new THREE.Points(ge, new THREE.PointsMaterial({ size: 0.34, color: 0xdfe8ff, fog: false, transparent: true, opacity: 0.85 })));
+}
+
+// copos de nieve cayendo
+const texCopo = (() => {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 64;
+  const g = cv.getContext('2d'); const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.35, 'rgba(255,255,255,.6)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(cv);
+})();
+const copos = (() => {
+  const N = 900, p = new Float32Array(N * 3), v = new Float32Array(N);
+  for (let i = 0; i < N; i++) { p[i * 3] = rand(-7, 7); p[i * 3 + 1] = rand(0, 7); p[i * 3 + 2] = rand(-6, 5); v[i] = rand(0.35, 0.8); }
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(p, 3));
+  const pts = new THREE.Points(geo, new THREE.PointsMaterial({ size: 0.014, map: texCopo, transparent: true, depthWrite: false, opacity: 0.85 }));
+  pts.userData.vel = v;
+  scene.add(pts);
+  return pts;
+})();
+function moverCopos(dt) {
+  const p = copos.geometry.attributes.position, v = copos.userData.vel;
+  for (let i = 0; i < v.length; i++) {
+    let y = p.getY(i) - v[i] * dt;
+    const x = p.getX(i) + Math.sin(reloj * 0.7 + i) * 0.12 * dt;
+    if (y < 0) y += 7;
+    p.setXY(i, x, y);
+  }
+  p.needsUpdate = true;
+}
+
+// ---------- luna llena realista: mares, cráteres con rayos, borde más oscuro, halo y nubes que pasan ----------
+const nubesCielo = [];
+function crearLuna() {
+  const T = 512, cv = document.createElement('canvas'); cv.width = cv.height = T;
+  const g = cv.getContext('2d'), img = g.createImageData(T, T), d = img.data;
+  // cráteres repartidos por la cara visible (algunos grandes con rayos brillantes)
+  const crateres = [];
+  for (let i = 0; i < 110; i++) {
+    const u = hash3(i, 1, 7) * 2 - 1, v = hash3(i, 2, 7) * 2 - 1;
+    if (u * u + v * v > 0.96) continue;
+    const w = Math.sqrt(1 - u * u - v * v);
+    const r = 0.012 + Math.pow(hash3(i, 3, 7), 3.2) * 0.09;
+    crateres.push({ x: u, y: v, z: w, r, rayos: i % 37 === 3 || i === 11 });
+  }
+  crateres.push({ x: -0.12, y: -0.62, z: Math.sqrt(1 - 0.0144 - 0.3844), r: 0.045, rayos: true }); // el grande de abajo, con rayos
+  for (let py = 0; py < T; py++) for (let px = 0; px < T; px++) {
+    const u = (px + 0.5) / T * 2 - 1, v = -((py + 0.5) / T * 2 - 1);
+    const r2 = u * u + v * v, o = (py * T + px) * 4;
+    const rr = Math.sqrt(r2) * 1.04;
+    if (rr > 1) { d[o + 3] = 0; continue; }
+    const z = Math.sqrt(Math.max(0, 1 - rr * rr));
+    const x3 = u * 1.04, y3 = v * 1.04;
+    // mares oscuros (manchas grandes y suaves)
+    const m = fbm(x3 * 1.5 + 3.1, y3 * 1.5 - 1.7, z * 1.5, 4);
+    const mar = Math.min(1, Math.max(0, (m - 0.02) / 0.22));
+    let k = 1 - mar * 0.36 + fbm(x3 * 9, y3 * 9, z * 9, 3) * 0.07 + fbm(x3 * 40, y3 * 40, z * 40, 2) * 0.03;
+    // cráteres: fondo oscuro, borde brillante y, en algunos, rayos
+    for (const c of crateres) {
+      const dx = x3 - c.x, dy = y3 - c.y, dz = z - c.z;
+      const dist = Math.sqrt(dx * dx + dy * dy + dz * dz) / c.r;
+      if (c.rayos && dist < 9) {
+        const ang = Math.atan2(dy, dx);
+        k += 0.16 * Math.pow(Math.abs(Math.sin(ang * 6.5 + c.r * 90)), 18) * Math.max(0, 1 - dist / 9) * (dist > 1 ? 1 : 0);
+        if (dist < 2.4) k += 0.1 * (1 - dist / 2.4);
+      }
+      if (dist > 1.25) continue;
+      if (dist < 0.85) k -= 0.13 * (1 - dist / 0.85) + 0.05; // hondo
+      else k += 0.12 * (1 - Math.abs(dist - 1.02) / 0.23);    // borde
+      k += (dx + dy) / c.r * -0.04 * (dist < 1 ? 1 : 0);       // luz de lado: un lado del hoyo más oscuro
+    }
+    // el borde del disco se oscurece un poco
+    k *= 0.62 + 0.38 * Math.pow(z, 0.45);
+    const tinte = mar * 0.06;
+    d[o] = Math.min(255, 255 * k * (0.97 - tinte));
+    d[o + 1] = Math.min(255, 255 * k * (0.955 - tinte * 0.6));
+    d[o + 2] = Math.min(255, 255 * k * (0.9 + tinte * 0.3));
+    d[o + 3] = 255 * Math.min(1, (1 - rr) * T * 0.5);
+  }
+  g.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+  const pos = new THREE.Vector3(3.4, 8.6, -22);
+  // halo de luz alrededor (y el anillo tenue de las noches de hielo)
+  const ch = document.createElement('canvas'); ch.width = ch.height = 256;
+  const gh = ch.getContext('2d');
+  let gr = gh.createRadialGradient(128, 128, 0, 128, 128, 128);
+  gr.addColorStop(0, 'rgba(225,235,255,.85)'); gr.addColorStop(0.16, 'rgba(200,218,255,.55)'); gr.addColorStop(0.35, 'rgba(140,170,240,.16)'); gr.addColorStop(1, 'rgba(90,120,220,0)');
+  gh.fillStyle = gr; gh.fillRect(0, 0, 256, 256);
+  gr = gh.createRadialGradient(128, 128, 88, 128, 128, 104);
+  gr.addColorStop(0, 'rgba(200,215,255,0)'); gr.addColorStop(0.5, 'rgba(210,225,255,.09)'); gr.addColorStop(1, 'rgba(200,215,255,0)');
+  gh.fillStyle = gr; gh.fillRect(0, 0, 256, 256);
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(ch), fog: false, depthWrite: false, transparent: true, blending: THREE.AdditiveBlending }));
+  halo.position.copy(pos).add(new THREE.Vector3(0, 0, -0.5)); halo.scale.setScalar(13);
+  scene.add(halo);
+  const luna = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, fog: false, depthWrite: false, transparent: true, toneMapped: false }));
+  luna.material.color.setScalar(1.05);
+  luna.position.copy(pos); luna.scale.setScalar(2.5);
+  scene.add(luna);
+  // nubes finas que cruzan por delante de la luna
+  for (let i = 0; i < 4; i++) {
+    const n = new THREE.Sprite(new THREE.SpriteMaterial({ map: texNube, color: 0x8ea3cc, fog: false, depthWrite: false, transparent: true, opacity: 0.32 + i * 0.05 }));
+    n.scale.set(9 + i * 2, 2.2 + i * 0.4, 1);
+    n.position.set(pos.x - 14 + i * 7.5, pos.y - 1 + (i % 2) * 1.6 - i * 0.3, pos.z + 1 + i * 0.2);
+    n.userData.vel = 0.12 + i * 0.04;
+    scene.add(n);
+    nubesCielo.push(n);
+  }
+}
+function moverNubesCielo(dt) {
+  for (const n of nubesCielo) { n.position.x += n.userData.vel * dt; if (n.position.x > 16) n.position.x = -12; }
+}
+
+// ---------- pinos de calidad ----------// Textura de una rama: tallo central y cientos de agujas, con nieve en el borde de arriba
+function texturaRama() {
+  const W = 512, H = 256, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const g = cv.getContext('2d');
+  g.lineCap = 'round';
+  const verdes = ['#173826', '#1d4430', '#24513a', '#2c5e42', '#13301f', '#335f45'];
+  // ramitas secundarias
+  const ramitas = [];
+  for (let i = 0; i < 9; i++) { const x0 = 30 + i * 52; ramitas.push([x0, H / 2, x0 + 60 + Math.random() * 30, H / 2 + (i % 2 ? -1 : 1) * (40 + Math.random() * 40)]); }
+  const tallo = [[8, H / 2, W - 6, H / 2], ...ramitas];
+  for (const [x0, y0, x1, y1] of tallo) { g.strokeStyle = '#3b2a1c'; g.lineWidth = x0 === 8 ? 5 : 2.5; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); }
+  // agujas a lo largo de cada tallo
+  for (const [x0, y0, x1, y1] of tallo) {
+    const n = Math.hypot(x1 - x0, y1 - y0) / 2.2;
+    for (let k = 0; k < n; k++) {
+      const t = k / n, x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t;
+      const ang = Math.atan2(y1 - y0, x1 - x0);
+      const largo = (x0 === 8 ? 34 : 22) * (1 - t * 0.55) * (0.7 + Math.random() * 0.5);
+      for (const s of [-1, 1]) {
+        const a = ang + s * (0.75 + Math.random() * 0.35);
+        g.strokeStyle = verdes[Math.floor(Math.random() * verdes.length)];
+        g.lineWidth = 1.6 + Math.random();
+        g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * largo, y + Math.sin(a) * largo); g.stroke();
+      }
+    }
+  }
+  // nieve posada sobre las agujas de arriba
+  for (let i = 0; i < 260; i++) {
+    const x = 20 + Math.random() * (W - 60), y = H / 2 - 10 - Math.random() * 70 * (1 - x / W * 0.6);
+    const r = 3 + Math.random() * 9 * (1 - x / W * 0.7);
+    const gr = g.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, 'rgba(244,248,255,.95)'); gr.addColorStop(1, 'rgba(244,248,255,0)');
+    g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+  }
+  const tx = new THREE.CanvasTexture(cv);
+  tx.colorSpace = THREE.SRGBColorSpace;
+  tx.anisotropy = 8;
+  return tx;
+}
+function geoPino(semilla) {
+  const R = (a, b) => a + hash3(semilla, partes.length, a * 100) * (b - a);
+  const partes = [], nieves = [], troncos = [];
+  const alto = 1, radio = 0.36;
+  // tronco con corteza
+  const tr = new THREE.CylinderGeometry(0.01, 0.035, alto * 0.8, 8, 6);
+  tr.translate(0, alto * 0.4, 0);
+  troncos.push(tr);
+  // núcleo oscuro (para que no se vea a través)
+  const nucleo = new THREE.ConeGeometry(radio * 0.42, alto * 0.86, 10, 1, true);
+  nucleo.translate(0, alto * 0.52, 0);
+  const cn = new Float32Array(nucleo.attributes.position.count * 3).fill(0.05);
+  nucleo.setAttribute('color', new THREE.BufferAttribute(cn, 3));
+  // uv dentro de la zona oscura de la textura (tallo)
+  const uvN = nucleo.attributes.uv; for (let i = 0; i < uvN.count; i++) uvN.setXY(i, 0.02, 0.5);
+  partes.push(nucleo);
+  // pisos de ramas, de abajo arriba
+  const pisos = 17;
+  for (let p = 0; p < pisos; p++) {
+    const t = p / (pisos - 1);
+    const y = alto * (0.12 + t * 0.82);
+    const largo = radio * Math.pow(1 - t, 0.95) * 1.05 + 0.035;
+    const n = Math.round(5 + 5 * (1 - t));
+    for (let k = 0; k < n; k++) {
+      const giro = (k / n) * Math.PI * 2 + p * 0.9 + R(0, 0.5);
+      const caida = R(0.18, 0.42);
+      for (const inclina of [0.55, -0.35]) {
+        const card = new THREE.PlaneGeometry(largo, largo * 0.55, 6, 2);
+        card.translate(largo / 2, 0, 0);
+        const pa = card.attributes.position;
+        for (let i = 0; i < pa.count; i++) {
+          const x = pa.getX(i), u = x / largo;
+          // la rama cuelga hacia abajo y se curva un poco
+          pa.setZ(i, pa.getY(i) * Math.sin(inclina));
+          pa.setY(i, pa.getY(i) * Math.cos(inclina) - u * u * caida * largo);
+        }
+        card.computeVertexNormals();
+        card.rotateY(-giro);
+        card.translate(0, y, 0);
+        const c = new Float32Array(pa.count * 3);
+        const k2 = 0.8 + R(0, 0.35) + t * 0.15;
+        for (let i = 0; i < pa.count; i++) { c[i * 3] = k2; c[i * 3 + 1] = k2; c[i * 3 + 2] = k2; }
+        card.setAttribute('color', new THREE.BufferAttribute(c, 3));
+        partes.push(card);
+      }
+      // nieve acumulada encima de la rama
+      if (R(0, 1) < 0.85) {
+        const s = new THREE.IcosahedronGeometry(1, 1);
+        const sp = s.attributes.position;
+        for (let i = 0; i < sp.count; i++) { const kk = 0.8 + hash3(i, semilla, p * 13 + k) * 0.4; sp.setXYZ(i, sp.getX(i) * kk, Math.max(-0.3, sp.getY(i)) * kk, sp.getZ(i) * kk); }
+        s.scale(largo * 0.42, largo * 0.09, largo * 0.17);
+        s.translate(largo * 0.45, 0, 0);
+        s.rotateZ(-caida * 0.45);
+        s.rotateY(-giro);
+        s.translate(0, y + largo * 0.03, 0);
+        s.deleteAttribute('uv');
+        s.computeVertexNormals();
+        nieves.push(s);
+      }
+    }
+  }
+  // punta
+  const punta = new THREE.ConeGeometry(0.022, 0.1, 6); punta.translate(0, alto * 0.97, 0);
+  punta.setAttribute('color', new THREE.BufferAttribute(new Float32Array(punta.attributes.position.count * 3).fill(0.6), 3));
+  const uvP = punta.attributes.uv; for (let i = 0; i < uvP.count; i++) uvP.setXY(i, 0.3, 0.45);
+  partes.push(punta);
+  return { ramas: mergeGeometries(partes), nieve: mergeGeometries(nieves), tronco: mergeGeometries(troncos) };
+}
+// ---------- el bosque profundo de noche: pinos altos y espesos, claros con cabañas de leñador y un río ----------
+// (aquí no se puede usar nada de yeti2-mundo.js: esto se construye antes)
+const NIVEL_AGUA = -0.085;
+function nivelAgua() { return -0.085; } // (se usa al construir, antes de que exista la constante)
+function rioX(z) { return 8.6 + Math.sin(z * 0.17) * 2.1 + Math.sin(z * 0.07 + 1) * 1.4; }
+function suaveB(a, b, t) { const k = Math.min(1, Math.max(0, (t - a) / (b - a))); return k * k * (3 - 2 * k); }
+function alturaSuelo(x, z) {
+  const d = Math.hypot(x, z);
+  const lejos = Math.min(1, Math.max(0, (d - 22) / 30));
+  let h = fbm(x * 0.06, 0, z * 0.06, 4) * 4.5 * lejos * lejos + fbm(x * 0.25, 0, z * 0.25, 3) * 0.22 * Math.min(1, d / 5) + fbm(x * 4, 1, z * 4, 2) * 0.015 - 0.01;
+  // cauce del río
+  h -= 0.17 * suaveB(1.5, 0.5, Math.abs(x - rioX(z)));
+  return h;
+}
+// claros del bosque: el del yeti, el del streamer y los de las cabañas
+function claros() {
+  if (claros.c) return claros.c;
+  const c = [{ x: 0, z: -4.5, r: 2.8 }, { x: 0, z: 6, r: 1.9 }];
+  for (let i = 0; c.length < 13 && i < 800; i++) {
+    const a = hash3(i, 41, 1) * Math.PI * 2, r = 4.5 + hash3(i, 42, 1) * 9.5;
+    const x = Math.sin(a) * r, z = Math.cos(a) * r;
+    if (Math.abs(x - rioX(z)) < 2.8) continue;
+    if (c.some((k) => Math.hypot(k.x - x, k.z - z) < k.r + 2.7)) continue;
+    c.push({ x, z, r: 1.45 + hash3(i, 43, 1) * 0.8 });
+  }
+  return (claros.c = c);
+}
+// sin árboles: claros, camino entre el streamer y el yeti, y el río
+function libreDeArboles(x, z, margen = 0) {
+  return claros().some((k) => Math.hypot(k.x - x, k.z - z) < k.r + margen) || (Math.abs(x) < 1.2 + margen && z > -5 && z < 7) || Math.abs(x - rioX(z)) < 1.15 + margen;
+}
+function despejado(x, z) { return libreDeArboles(x, z); }
+// sitios de los pinos (jitter sobre una rejilla, con huecos naturales)
+function sitiosPinos(rMin, rMax, paso, semilla) {
+  const s = [];
+  for (let gx = -rMax; gx <= rMax; gx += paso) for (let gz = -rMax; gz <= rMax; gz += paso) {
+    const x = gx + (hash3(gx * 7 | 0, gz * 7 | 0, semilla) - 0.5) * paso * 0.9, z = gz + (hash3(gz * 7 | 0, gx * 7 | 0, semilla + 1) - 0.5) * paso * 0.9;
+    const d = Math.hypot(x, z);
+    if (d < rMin || d > rMax || libreDeArboles(x, z, 0.25)) continue;
+    if (fbm(x * 0.13, semilla, z * 0.13, 2) < -0.22) continue; // huecos
+    s.push({ x, z, h: 1.05 + hash3(x * 31 | 0, z * 31 | 0, semilla) * 1.25, giro: hash3(x * 17 | 0, z * 17 | 0, 3) * 6.28 });
+  }
+  return s;
+}
+// pino de fondo: igual que los de cerca (ramas con agujas y nieve encima), pero con menos ramas para que no pese
+function geoPinoMedio(semilla) {
+  let n = 0; const R = (a, b) => a + hash3(semilla, n++, a * 100 + 7) * (b - a);
+  const partes = [], nieves = [];
+  const radio = 0.36;
+  const conColor = (g, v) => { g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 3).fill(v), 3)); return g; };
+  const uvFijo = (g, u, v) => { const a = g.attributes.uv; for (let i = 0; i < a.count; i++) a.setXY(i, u, v); return g; };
+  const tr = new THREE.CylinderGeometry(0.012, 0.035, 0.8, 6, 1); tr.translate(0, 0.4, 0);
+  partes.push(conColor(uvFijo(tr, 0.02, 0.5), 0.45));
+  const nucleo = new THREE.ConeGeometry(radio * 0.45, 0.86, 8, 1, true); nucleo.translate(0, 0.52, 0);
+  partes.push(conColor(uvFijo(nucleo, 0.02, 0.5), 0.05));
+  const pisos = 10;
+  for (let p = 0; p < pisos; p++) {
+    const t = p / (pisos - 1), y = 0.12 + t * 0.82;
+    const largo = radio * Math.pow(1 - t, 0.95) * 1.1 + 0.04;
+    const ramas = Math.round(5 + 3 * (1 - t));
+    for (let k = 0; k < ramas; k++) {
+      const giro = (k / ramas) * Math.PI * 2 + p * 0.9 + R(0, 0.5), caida = R(0.2, 0.42);
+      for (const inclina of [0.55, -0.35]) {
+        const card = new THREE.PlaneGeometry(largo, largo * 0.6, 3, 1);
+        card.translate(largo / 2, 0, 0);
+        const pa = card.attributes.position;
+        for (let i = 0; i < pa.count; i++) {
+          const u = pa.getX(i) / largo;
+          pa.setZ(i, pa.getY(i) * Math.sin(inclina));
+          pa.setY(i, pa.getY(i) * Math.cos(inclina) - u * u * caida * largo);
+        }
+        card.computeVertexNormals();
+        card.rotateY(-giro); card.translate(0, y, 0);
+        partes.push(conColor(card, 0.8 + R(0, 0.35) + t * 0.15));
+      }
+      if (R(0, 1) < 0.55) {
+        const s = new THREE.IcosahedronGeometry(1, 0);
+        s.scale(largo * 0.4, largo * 0.09, largo * 0.16);
+        s.translate(largo * 0.45, 0, 0); s.rotateZ(-caida * 0.45); s.rotateY(-giro); s.translate(0, y + largo * 0.03, 0);
+        s.deleteAttribute('uv');
+        nieves.push(s);
+      }
+    }
+  }
+  const punta = new THREE.ConeGeometry(0.022, 0.1, 5); punta.translate(0, 0.97, 0);
+  partes.push(conColor(uvFijo(punta, 0.3, 0.45), 0.6));
+  return { ramas: mergeGeometries(partes), nieve: mergeGeometries(nieves) };
+}
+function construirBosque() {
+  // los pinos de fondo (los cercanos, que el yeti puede arrancar, se ponen con el pueblo)
+  const sitios = [...sitiosPinos(10.5, 30, 1.35, 11), ...sitiosPinos(30, 62, 2.4, 12)];
+  const matRamas = new THREE.MeshStandardMaterial({ map: texturaRama(), vertexColors: true, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.9 });
+  const matNieve = new THREE.MeshStandardMaterial({ color: 0xeef3fb, roughness: 0.8 });
+  const variantes = [geoPinoMedio(1), geoPinoMedio(2), geoPinoMedio(3)];
+  const porVar = [[], [], []];
+  sitios.forEach((s, k) => porVar[k % 3].push(s));
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+  porVar.forEach((lista, v) => {
+    if (!lista.length) return;
+    const ims = [new THREE.InstancedMesh(variantes[v].ramas, matRamas, lista.length), new THREE.InstancedMesh(variantes[v].nieve, matNieve, lista.length)];
+    lista.forEach((x, i) => {
+      q.setFromAxisAngle(up, x.giro);
+      const h = x.h * (1 + Math.max(0, Math.min(1, (Math.hypot(x.x, x.z) - 17) / 40)) * 0.5);
+      m4.compose(p.set(x.x, alturaSuelo(x.x, x.z) - 0.03, x.z), q, s.set(h * 0.95, h, h * 0.95));
+      for (const im of ims) im.setMatrixAt(i, m4);
+    });
+    for (const im of ims) { im.receiveShadow = true; scene.add(im); }
+  });
+  construirRio();
+  construirMontanas();
+}
+// el río: agua oscura que corre, con placas de hielo en las orillas y un puente de madera
+var aguaRio; // var: se rellena al construir el río, antes de llegar aquí
+function construirRio() {
+  const n = 260, ancho = 1.25, pos = [], uv = [], idx = [];
+  for (let i = 0; i <= n; i++) {
+    const z = -80 + i / n * 160, x = rioX(z);
+    for (const s of [-1, 1]) { pos.push(x + s * ancho, nivelAgua(), z); uv.push((s + 1) / 2 * 2, z * 0.5); }
+    if (i < n) { const a = i * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx); g.computeVertexNormals();
+  const ondas = (() => {
+    const cv = document.createElement('canvas'); cv.width = cv.height = 256;
+    const c = cv.getContext('2d'), img = c.createImageData(256, 256);
+    for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) {
+      const e = 0.04, f = (a, b) => fbm(a * 0.06, b * 0.02, 1, 3);
+      const dx = f(x + 1, y) - f(x - 1, y), dy = f(x, y + 1) - f(x, y - 1), k = (y * 256 + x) * 4;
+      img.data[k] = 128 + dx * 900; img.data[k + 1] = 128 + dy * 900; img.data[k + 2] = 255; img.data[k + 3] = 255;
+    }
+    c.putImageData(img, 0, 0);
+    const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
+  })();
+  aguaRio = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0x050d16, roughness: 0.08, metalness: 0.35, normalMap: ondas, normalScale: new THREE.Vector2(0.6, 0.6), envMapIntensity: 1.6 }));
+  aguaRio.receiveShadow = true;
+  scene.add(aguaRio);
+  // placas de hielo y nieve en las orillas
+  const hielo = new THREE.MeshStandardMaterial({ color: 0xbfd8ee, roughness: 0.25, metalness: 0.05 });
+  const placas = [];
+  for (let i = 0; i < 220; i++) {
+    const z = -60 + hash3(i, 51, 1) * 120, s = hash3(i, 52, 1) < 0.5 ? -1 : 1;
+    const c = new THREE.CircleGeometry(1, 7); c.rotateX(-Math.PI / 2);
+    const pa = c.attributes.position; for (let k = 1; k < pa.count; k++) { const f = 0.7 + hash3(i, k, 53) * 0.5; pa.setXYZ(k, pa.getX(k) * f, 0, pa.getZ(k) * f); }
+    c.scale(0.25 + hash3(i, 54, 1) * 0.35, 1, 0.3 + hash3(i, 55, 1) * 0.5);
+    c.translate(rioX(z) + s * (ancho - 0.12 - hash3(i, 56, 1) * 0.25), nivelAgua() + 0.006, z);
+    placas.push(c.toNonIndexed());
+  }
+  const mh = new THREE.Mesh(mergeGeometries(placas), hielo); mh.receiveShadow = true; scene.add(mh);
+  // puente de tablones
+  const zp = 1.2, xp = rioX(zp), madera = new THREE.MeshStandardMaterial({ color: 0x4a3020, roughness: 0.9 });
+  const nieveP = new THREE.MeshStandardMaterial({ color: 0xe8eef8, roughness: 0.8 });
+  const puente = new THREE.Group();
+  for (let i = 0; i < 16; i++) {
+    const t = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.018, 0.42), madera);
+    t.position.set(-1.6 + i * 0.21, 0.03 + Math.sin(i / 15 * Math.PI) * 0.06, 0); t.rotation.z = (hash3(i, 1, 61) - 0.5) * 0.05;
+    t.castShadow = t.receiveShadow = true; puente.add(t);
+  }
+  for (const s of [-1, 1]) {
+    for (let i = 0; i < 5; i++) { const p = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.016, 0.2, 6), madera); p.position.set(-1.5 + i * 0.75, 0.12 + Math.sin(i / 4 * Math.PI) * 0.06, s * 0.2); p.castShadow = true; puente.add(p); }
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(3.1, 0.022, 0.022), madera); bar.position.set(0, 0.2, s * 0.2); bar.castShadow = true; puente.add(bar);
+    const nv = new THREE.Mesh(new THREE.BoxGeometry(3.1, 0.012, 0.03), nieveP); nv.position.set(0, 0.215, s * 0.2); puente.add(nv);
+  }
+  puente.position.set(xp, alturaSuelo(xp - 1.6, zp), zp);
+  scene.add(puente);
+}
+function moverRio(dt) { if (aguaRio) aguaRio.material.normalMap.offset.y -= dt * 0.35; }
+
+// cordillera nevada alrededor del valle: crestas afiladas, roca en las paredes y nieve en las laderas
+function crestas(x, z) {
+  let h = 0, amp = 1, f = 0.016, peso = 1;
+  for (let i = 0; i < 6; i++) {
+    let n = 1 - Math.abs(ruido(x * f, i * 7.13, z * f));
+    n *= n; n *= peso;
+    peso = Math.min(1, n * 1.8);
+    h += n * amp; amp *= 0.5; f *= 2.1;
+  }
+  return h;
+}
+function alturaMonte(x, z) {
+  const d = Math.hypot(x, z);
+  const subida = Math.min(1, Math.max(0, (d - 66) / 40));
+  const s = subida * subida * (3 - 2 * subida);
+  return alturaSuelo(x, z) + s * (crestas(x, z) * 30 + 6 + fbm(x * 0.05, 3, z * 0.05, 3) * 8);
+}
+function construirMontanas() {
+  const NA = 560, NR = 130, r0 = 60, r1 = 220;
+  const pos = new Float32Array(NA * NR * 3), col = new Float32Array(NA * NR * 3);
+  for (let j = 0; j < NR; j++) {
+    const t = j / (NR - 1), r = r0 + (r1 - r0) * Math.pow(t, 1.5);
+    for (let i = 0; i < NA; i++) {
+      const a = i / NA * Math.PI * 2, x = Math.sin(a) * r, z = Math.cos(a) * r, k = (j * NA + i) * 3;
+      pos[k] = x; pos[k + 1] = alturaMonte(x, z) + 0.04 + (j === 0 ? -0.3 : 0); pos[k + 2] = z;
+    }
+  }
+  const idx = [];
+  for (let j = 0; j < NR - 1; j++) for (let i = 0; i < NA; i++) {
+    const a = j * NA + i, b = j * NA + (i + 1) % NA, c = a + NA, d = b + NA;
+    idx.push(a, c, b, b, c, d);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  // color: nieve donde es llano, roca oscura en las paredes empinadas, más hielo azul arriba
+  const n = g.attributes.normal;
+  for (let v = 0; v < NA * NR; v++) {
+    const x = pos[v * 3], y = pos[v * 3 + 1], z = pos[v * 3 + 2];
+    const ruidoC = fbm(x * 0.21, y * 0.21, z * 0.21, 3);
+    const llano = n.getY(v) + ruidoC * 0.18;
+    const nieve = Math.min(1, Math.max(0, (llano - 0.62) / 0.12));
+    const roca = 0.17 + ruidoC * 0.08 + (fbm(x * 0.8, y * 0.8, z * 0.8, 2)) * 0.05;
+    const alto = Math.min(1, Math.max(0, y / 40));
+    const sr = 0.86 + alto * 0.08, sg = 0.9 + alto * 0.06, sb = 0.98;
+    col[v * 3] = roca * 0.95 * (1 - nieve) + sr * nieve;
+    col[v * 3 + 1] = roca * (1 - nieve) + sg * nieve;
+    col[v * 3 + 2] = roca * 1.15 * (1 - nieve) + sb * nieve;
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 });
+  const m = new THREE.Mesh(g, mat);
+  m.receiveShadow = true;
+  scene.add(m);
+  // bosque oscuro en las faldas de las montañas
+  const pinos = [];
+  for (let i = 0; pinos.length < 900 && i < 20000; i++) {
+    const a = hash3(i, 31, 7) * Math.PI * 2, r = 72 + hash3(i, 32, 7) * 40;
+    const x = Math.sin(a) * r, z = Math.cos(a) * r, y = alturaMonte(x, z);
+    const e = 0.3, nx = alturaMonte(x + e, z) - alturaMonte(x - e, z), nz = alturaMonte(x, z + e) - alturaMonte(x, z - e);
+    if (Math.hypot(nx, nz) / (2 * e) > 0.9 || y - alturaSuelo(x, z) > 16 || fbm(x * 0.06, 9, z * 0.06, 2) < -0.05) continue;
+    pinos.push([x, y, z, 1.2 + hash3(i, 33, 7) * 1.6]);
+  }
+  const v = geoPino(7);
+  const mats = [new THREE.MeshStandardMaterial({ map: texturaRama(), vertexColors: true, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.9 }), new THREE.MeshStandardMaterial({ color: 0xeef3fb, roughness: 0.8 })];
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
+  [[v.ramas, mats[0]], [v.nieve, mats[1]]].forEach(([geo, mt]) => {
+    const im = new THREE.InstancedMesh(geo, mt, pinos.length);
+    pinos.forEach(([x, y, z, h], k) => { q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), hash3(k, 1, 2) * 6.28); m4.compose(p.set(x, y - 0.1, z), q, s.set(h * 0.8, h, h * 0.8)); im.setMatrixAt(k, m4); });
+    scene.add(im);
+  });
+}
+
+// ---------------------------------------------------------------------
+//  Partículas: trozos de nieve (con física) y nubecillas
+// ---------------------------------------------------------------------
+const MAX_TROZOS = 700;
+const geoTrozo = (() => {
+  const g = new THREE.IcosahedronGeometry(1, 1), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) { const k = 0.75 + hash3(i, 2, 3) * 0.5; p.setXYZ(i, p.getX(i) * k, p.getY(i) * k * 0.8, p.getZ(i) * k); }
+  g.computeVertexNormals();
+  return g;
+})();
+const trozosMalla = new THREE.InstancedMesh(geoTrozo, new THREE.MeshStandardMaterial({ color: 0xf2f6fd, roughness: 0.8 }), MAX_TROZOS);
+trozosMalla.castShadow = true; trozosMalla.receiveShadow = true;
+trozosMalla.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+trozosMalla.frustumCulled = false;
+scene.add(trozosMalla);
+const trozos = []; // {p, v, r, rot, w, quieto}
+let siguienteTrozo = 0;
+const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _s = new THREE.Vector3(), _v = new THREE.Vector3(), _v2 = new THREE.Vector3();
+function soltarTrozos(pos, n, { vel = 2.5, dir = null, tam = 0.025, arriba = 1.5 } = {}) {
+  for (let i = 0; i < n; i++) {
+    const t = { p: pos.clone(), v: new THREE.Vector3(rand(-1, 1), rand(0.2, 1), rand(-1, 1)).normalize().multiplyScalar(vel * rand(0.4, 1)), r: tam * rand(0.5, 1.5), rot: new THREE.Euler(rand(0, 6), rand(0, 6), 0), w: rand(-8, 8), quieto: false };
+    if (dir) t.v.addScaledVector(dir, vel * 0.8);
+    t.v.y += arriba;
+    trozos[siguienteTrozo] = t;
+    siguienteTrozo = (siguienteTrozo + 1) % MAX_TROZOS;
+  }
+}
+function moverTrozos(dt) {
+  for (let i = 0; i < MAX_TROZOS; i++) {
+    const t = trozos[i];
+    if (!t) { _m.makeScale(0, 0, 0); trozosMalla.setMatrixAt(i, _m); continue; }
+    if (!t.quieto) {
+      t.v.y -= 9.8 * dt;
+      t.p.addScaledVector(t.v, dt);
+      t.rot.x += t.w * dt; t.rot.z += t.w * 0.7 * dt;
+      if (t.p.y < t.r * 0.6) {
+        t.p.y = t.r * 0.6;
+        if (Math.abs(t.v.y) < 1) { t.quieto = true; } else { t.v.y *= -0.25; t.v.x *= 0.5; t.v.z *= 0.5; t.w *= 0.5; }
+      }
+    }
+    _q.setFromEuler(t.rot); _s.setScalar(t.r);
+    _m.compose(t.p, _q, _s);
+    trozosMalla.setMatrixAt(i, _m);
+  }
+  trozosMalla.instanceMatrix.needsUpdate = true;
+}
+function limpiarTrozos() { trozos.length = 0; }
+
+const texNube = (() => {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 128;
+  const g = cv.getContext('2d');
+  for (let i = 0; i < 14; i++) {
+    const x = 64 + rand(-26, 26), y = 64 + rand(-26, 26), r = rand(22, 40);
+    const gr = g.createRadialGradient(x, y, 0, x, y, r);
+    gr.addColorStop(0, 'rgba(255,255,255,.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+  }
+  return new THREE.CanvasTexture(cv);
+})();
+const nubes = [];
+function nube(pos, tam = 0.4, dur = 0.9) {
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: texNube, color: 0xeef4ff, transparent: true, depthWrite: false, opacity: 0.9, rotation: rand(0, 6) }));
+  s.position.copy(pos);
+  s.scale.setScalar(tam * 0.4);
+  scene.add(s);
+  nubes.push({ s, t: 0, dur, tam, vy: rand(0.1, 0.35) });
+}
+function moverNubes(dt) {
+  for (let i = nubes.length - 1; i >= 0; i--) {
+    const n = nubes[i];
+    n.t += dt;
+    const k = n.t / n.dur;
+    n.s.scale.setScalar(n.tam * (0.4 + 0.8 * (1 - (1 - k) ** 3)));
+    n.s.position.y += n.vy * dt;
+    n.s.material.opacity = 0.9 * (1 - k) ** 1.5;
+    if (k >= 1) { scene.remove(n.s); n.s.material.dispose(); nubes.splice(i, 1); }
+  }
+}
+
+// ---------------------------------------------------------------------
+//  Animaciones y textos flotantes
+// ---------------------------------------------------------------------
+let reloj = 0;
+const anims = [];
+function animar(dur, fn, fin) { const a = { t: 0, dur, fn, fin }; anims.push(a); fn(0); return a; }
+function esperar(seg, fn) { return animar(seg, () => {}, fn); }
+const ease = {
+  outCubic: (k) => 1 - (1 - k) ** 3,
+  inQuad: (k) => k * k,
+  inOutSine: (k) => -(Math.cos(Math.PI * k) - 1) / 2,
+  outBack: (k) => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * (k - 1) ** 3 + c1 * (k - 1) ** 2; },
+};
+const etiquetas = [];
+function etiqueta(texto, clase, pos, dur = 1.1) {
+  const el = document.createElement('div');
+  el.className = `etiqueta contorno ${clase}`;
+  el.textContent = texto;
+  $('#etiquetas').appendChild(el);
+  etiquetas.push({ el, pos: pos.clone(), t: 0, dur, dx: rand(-0.15, 0.15) });
+}
+function moverEtiquetas(dt) {
+  for (let i = etiquetas.length - 1; i >= 0; i--) {
+    const e = etiquetas[i];
+    e.t += dt;
+    const k = e.t / e.dur;
+    _v.copy(e.pos); _v.y += k * 0.45; _v.x += e.dx * k;
+    _v.project(camera);
+    e.el.style.left = ((_v.x + 1) / 2 * innerWidth) + 'px';
+    e.el.style.top = ((1 - _v.y) / 2 * innerHeight) + 'px';
+    e.el.style.opacity = k < 0.7 ? 1 : 1 - (k - 0.7) / 0.3;
+    e.el.style.transform = `translate(-50%,-50%) scale(${k < 0.15 ? 0.6 + k / 0.15 * 0.6 : 1.2 - Math.min(0.2, (k - 0.15))})`;
+    if (k >= 1) { e.el.remove(); etiquetas.splice(i, 1); }
+  }
+}
+
+function crearEscudo() {
+  // burbuja entera alrededor del yeti (el streamer da vueltas a su alrededor: se tiene que ver por todos lados)
+  const geo = new THREE.SphereGeometry(1.05, 64, 40);
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.FrontSide, blending: THREE.AdditiveBlending,
+    uniforms: { uT: { value: 0 }, uFuerza: { value: 0 }, uGolpe: { value: 0 } },
+    vertexShader: `varying vec3 vN; varying vec3 vV; varying vec3 vP;
+      void main(){ vP = position; vec4 mv = modelViewMatrix * vec4(position,1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `uniform float uT; uniform float uFuerza; uniform float uGolpe; varying vec3 vN; varying vec3 vV; varying vec3 vP;
+      float h(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
+      void main(){
+        float fr = pow(1.0 - abs(dot(vN, vV)), 2.2);
+        vec2 c = vec2(atan(vP.x, vP.z) * 9.0, vP.y * 14.0);
+        vec2 id = floor(c); vec2 f = fract(c);
+        float borde = smoothstep(0.08, 0.0, min(min(f.x, f.y), min(1.0 - f.x, 1.0 - f.y)));
+        float brillo = 0.5 + 0.5 * sin(uT * 3.0 + h(id) * 6.28);
+        vec3 col = vec3(0.55, 0.85, 1.0) * (0.10 + fr * 0.9 + borde * 0.22 * brillo) + vec3(1.0) * uGolpe * 0.5;
+        gl_FragColor = vec4(col * uFuerza, 1.0);
+      }`,
+  });
+  const m = new THREE.Mesh(geo, mat);
+  m.visible = false;
+  return m;
+}
+
+// =====================================================================
+//  ESQUELETO DEL YETI: caderas, columna, cabeza, brazos y piernas.
+//  El modelo es de una pieza; aquí se le ponen huesos y cada vértice se
+//  pega a los huesos más cercanos (con mezcla suave en las articulaciones).
+//  D = lado +x del modelo, I = lado −x. El yeti mira hacia +z.
+// =====================================================================
+// nombre: [padre, articulación, fin del hueso, grosor]   (medidas del modelo)
+const HUESOS = {
+  caderas:  [null,      [0, 0.62, 0.04],      [0, 0.98, 0.04],      0.40],
+  pecho:    ['caderas', [0, 0.98, 0.04],      [0, 1.40, 0.0],       0.44],
+  cabeza:   ['pecho',   [0, 1.40, 0.08],      [0, 1.86, 0.14],      0.25],
+  hombroD:  ['pecho',   [0.56, 1.44, -0.04],  [0.67, 1.0, 0.07],    0.17],
+  codoD:    ['hombroD', [0.67, 1.0, 0.07],    [0.65, 0.55, 0.24],   0.15],
+  hombroI:  ['pecho',   [-0.56, 1.44, -0.04], [-0.70, 1.0, 0.12],   0.17],
+  codoI:    ['hombroI', [-0.70, 1.0, 0.12],   [-0.30, 0.88, 0.45],  0.15],
+  musloD:   ['caderas', [0.2, 0.56, 0.02],    [0.21, 0.28, 0.04],   0.15],
+  rodillaD: ['musloD',  [0.21, 0.28, 0.04],   [0.21, 0.0, 0.10],    0.15],
+  musloI:   ['caderas', [-0.2, 0.56, 0.02],   [-0.21, 0.28, 0.04],  0.15],
+  rodillaI: ['musloI',  [-0.21, 0.28, 0.04],  [-0.21, 0.0, 0.10],   0.15],
+};
+const NOMBRES_HUESOS = Object.keys(HUESOS);
+function riggear(escena) {
+  escena.updateMatrixWorld(true);
+  const raiz = new THREE.Group();
+  const huesos = {};
+  for (const n of NOMBRES_HUESOS) { const b = new THREE.Bone(); b.name = n; huesos[n] = b; }
+  for (const n of NOMBRES_HUESOS) {
+    const [padre, p] = HUESOS[n], pp = padre ? HUESOS[padre][1] : [0, 0, 0];
+    huesos[n].position.set(p[0] - pp[0], p[1] - pp[1], p[2] - pp[2]);
+    (padre ? huesos[padre] : raiz).add(huesos[n]);
+  }
+  raiz.updateMatrixWorld(true);
+  const lista = NOMBRES_HUESOS.map((n) => huesos[n]);
+  const esqueleto = new THREE.Skeleton(lista);
+  const segs = NOMBRES_HUESOS.map((n) => ({ a: new THREE.Vector3(...HUESOS[n][1]), b: new THREE.Vector3(...HUESOS[n][2]), r: HUESOS[n][3] }));
+  const _p = new THREE.Vector3(), _ab = new THREE.Vector3(), _ap = new THREE.Vector3();
+  const dist = (s) => {
+    _ab.subVectors(s.b, s.a); _ap.subVectors(_p, s.a);
+    const t = Math.max(0, Math.min(1, _ap.dot(_ab) / _ab.lengthSq()));
+    return _ap.sub(_ab.multiplyScalar(t)).length() - s.r;
+  };
+  const pesos = new Float32Array(segs.length);
+  // los 4 huesos más fuertes (mezcla suave según lo "dentro" que está el punto de cada hueso)
+  function pesar(x, y, z, si, sw, o) {
+    _p.set(x, y, z);
+    let min = Infinity;
+    for (let i = 0; i < segs.length; i++) { pesos[i] = dist(segs[i]); min = Math.min(min, pesos[i]); }
+    for (let i = 0; i < segs.length; i++) pesos[i] = Math.exp(-(pesos[i] - min) / 0.035);
+    let suma = 0;
+    for (let k = 0; k < 4; k++) {
+      let mejor = 0;
+      for (let i = 1; i < segs.length; i++) if (pesos[i] > pesos[mejor]) mejor = i;
+      si[o + k] = mejor; sw[o + k] = pesos[mejor]; suma += pesos[mejor]; pesos[mejor] = -1;
+    }
+    for (let k = 0; k < 4; k++) sw[o + k] /= suma;
+  }
+  const mallas = [];
+  escena.traverse((o) => { if (o.isMesh) mallas.push(o); });
+  const caja = new THREE.Box3(), centro = new THREE.Vector3();
+  for (const o of mallas) {
+    const g = o.geometry.clone().applyMatrix4(o.matrixWorld);
+    const pos = g.attributes.position, n = pos.count;
+    const si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
+    if (n < 600) {
+      // piezas pequeñas (bombillas, botones…): se mueven enteras con su hueso
+      g.computeBoundingBox(); g.boundingBox.getCenter(centro);
+      pesar(centro.x, centro.y, centro.z, si, sw, 0);
+      for (let i = 1; i < n; i++) for (let k = 0; k < 4; k++) { si[i * 4 + k] = si[k]; sw[i * 4 + k] = sw[k]; }
+    } else for (let i = 0; i < n; i++) pesar(pos.getX(i), pos.getY(i), pos.getZ(i), si, sw, i * 4);
+    g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
+    g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
+    const s = new THREE.SkinnedMesh(g, o.material);
+    s.name = o.name;
+    raiz.add(s);
+    s.bind(esqueleto, new THREE.Matrix4());
+  }
+  caja.setFromObject(raiz);
+  return raiz;
+}
+
+// ---------- poses ----------
+// cada hueso: rotación [x, y, z]. x negativo = hacia delante (piernas y brazos), x positivo en el pecho = inclinarse
+const _eu = new THREE.Euler();
+const suave = (a, b, t) => { const k = Math.max(0, Math.min(1, (t - a) / (b - a))); return k * k * (3 - 2 * k); };
+function poseVacia() { const T = {}; for (const n of NOMBRES_HUESOS) T[n] = [0, 0, 0]; T.bajada = 0; return T; }
+function gesto(y, tipo, dur) { y.gesto = { tipo, t: 0, dur }; }
+const GESTOS = {
+  // ruge abriendo los brazos y echando la cabeza atrás
+  rugido(T, k) {
+    const e = suave(0, 0.18, k) * (1 - suave(0.8, 1, k)), temb = Math.sin(k * 60) * 0.05 * e;
+    T.hombroD = [-0.55 * e, 0, 1.3 * e + temb]; T.hombroI = [-0.55 * e, 0, -1.3 * e - temb];
+    T.codoD = [-0.7 * e, 0, 0.2 * e]; T.codoI = [-0.5 * e, 0, -0.2 * e];
+    T.pecho = [-0.24 * e, 0, 0]; T.cabeza = [-0.4 * e + temb, 0, 0]; T.caderas = [-0.05 * e, 0, 0];
+    T.musloD = [-0.12 * e, 0, 0.08 * e]; T.musloI = [-0.12 * e, 0, -0.08 * e]; T.rodillaD = [0.2 * e, 0, 0]; T.rodillaI = [0.2 * e, 0, 0];
+    T.bajada = 0.03 * e;
+  },
+  // levanta la pierna y aplasta (el pisotón cae en k = 0.6)
+  pisoton(T, k) {
+    const sube = suave(0, 0.5, k), baja = suave(0.52, 0.62, k), fin = suave(0.82, 1, k);
+    const m = -1.15 * sube + 0.6 * baja, r = 1.45 * sube - 1.3 * baja;
+    T.musloD = [m * (1 - fin), 0, 0.1 * sube * (1 - fin)]; T.rodillaD = [r * (1 - fin), 0, 0];
+    T.musloI = [0.12 * sube * (1 - fin), 0, 0]; T.rodillaI = [(0.3 * sube + 0.25 * baja) * (1 - fin), 0, 0];
+    T.caderas = [(-0.1 * sube + 0.22 * baja) * (1 - fin), 0, -0.1 * sube * (1 - baja)];
+    T.pecho = [(-0.2 * sube + 0.5 * baja) * (1 - fin), 0, 0];
+    T.cabeza = [(0.3 * sube) * (1 - fin), 0, 0];
+    const brazo = (-1.0 * sube + 1.35 * baja) * (1 - fin);
+    T.hombroD = [brazo, 0, (0.55 * sube - 0.3 * baja) * (1 - fin)]; T.hombroI = [brazo, 0, (-0.55 * sube + 0.3 * baja) * (1 - fin)];
+    T.codoD = [-0.6 * sube * (1 - fin), 0, 0]; T.codoI = [-0.6 * sube * (1 - fin), 0, 0];
+    T.bajada = 0.08 * baja * (1 - fin);
+  },
+  // se agacha, coge el árbol con las dos manos, lo sube por encima de la cabeza y lo lanza (suelta en k = 0.74)
+  arrancar(T, k) {
+    const ag = suave(0, 0.3, k) * (1 - suave(0.36, 0.55, k));
+    const arriba = suave(0.36, 0.58, k) * (1 - suave(0.68, 0.76, k));
+    const lanza = suave(0.68, 0.76, k) * (1 - suave(0.85, 1, k));
+    T.caderas = [0.35 * ag + 0.1 * lanza, 0, 0];
+    T.pecho = [0.6 * ag - 0.3 * arriba + 0.45 * lanza, 0, 0];
+    T.cabeza = [-0.25 * ag - 0.25 * arriba + 0.15 * lanza, 0, 0];
+    const h = -1.15 * ag - 2.75 * arriba - 0.5 * lanza;
+    T.hombroD = [h, 0, 0.2 * ag + 0.25 * arriba]; T.hombroI = [h, 0, -0.2 * ag - 0.25 * arriba];
+    T.codoD = [-0.3 * ag - 0.35 * arriba, 0, 0]; T.codoI = [0.4 * ag - 0.35 * arriba, 0, 0.5 * ag];
+    T.musloD = [-0.6 * ag - 0.1 * arriba, 0, 0.06 * ag]; T.musloI = [-0.6 * ag + 0.25 * lanza, 0, -0.06 * ag];
+    T.rodillaD = [1.0 * ag + 0.15 * arriba, 0, 0]; T.rodillaI = [1.0 * ag + 0.1 * lanza, 0, 0];
+    T.bajada = 0.14 * ag;
+  },
+  // herido de muerte: se agarra el pecho, se tambalea y cae de rodillas
+  desplome(T, k) {
+    const e = suave(0, 0.35, k), r = suave(0.35, 0.85, k), w = Math.sin(k * 14) * 0.12 * (1 - r);
+    T.hombroD = [-1.05 * e, 0, -0.35 * e]; T.hombroI = [-1.05 * e, 0, 0.35 * e];
+    T.codoD = [-1.25 * e, 0, 0]; T.codoI = [-1.0 * e, 0, 0];
+    T.pecho = [0.25 * e + 0.25 * r, w, 0]; T.cabeza = [-0.35 * e + 0.55 * r, 0, w];
+    T.caderas = [0.1 * r, 0, w * 0.8];
+    T.musloD = [-0.25 * e - 0.75 * r, 0, 0]; T.musloI = [-0.15 * e - 0.6 * r, 0, 0];
+    T.rodillaD = [0.4 * e + 1.2 * r, 0, 0]; T.rodillaI = [0.3 * e + 1.1 * r, 0, 0];
+    T.bajada = 0.05 * e + 0.25 * r;
+  },
+  // se golpea el pecho de rabia
+  pecho(T, k) {
+    const e = suave(0, 0.12, k) * (1 - suave(0.85, 1, k)), g = Math.sin(k * Math.PI * 8);
+    T.hombroD = [-1.1 * e - 0.25 * g * e, 0, 0.25 * e]; T.hombroI = [-1.1 * e + 0.25 * g * e, 0, -0.25 * e];
+    T.codoD = [-1.4 * e, 0, -0.5 * e]; T.codoI = [-0.8 * e, 0, 0.5 * e];
+    T.pecho = [-0.18 * e, 0, 0]; T.cabeza = [-0.3 * e, 0, 0];
+  },
+};
+const _miraV = new THREE.Vector3();
+function poseYeti(y, dt) {
+  if (!y.huesos || y.fase === 'muerto') return;
+  y.pose ||= poseVacia();
+  const T = poseVacia();
+  const f = 1 + y.furia * 0.5;
+  if (y.fase === 'vivo' || y.fase === 'levantando') {
+    // respiración (más agitada si está furioso)
+    const r = Math.sin(reloj * (1.5 + y.furia * 1.5));
+    T.pecho[0] = 0.035 * r; T.cabeza[0] = -0.03 * r;
+    T.hombroD[2] = 0.06 + 0.03 * r; T.hombroI[2] = -0.06 - 0.03 * r;
+    T.codoD[0] = -0.08; T.codoI[0] = -0.05;
+    // mira alrededor; si te está mirando, gira la cabeza hacia ti
+    T.cabeza[1] = Math.sin(reloj * 0.37) * 0.35 + Math.sin(reloj * 1.13) * 0.08;
+    if (y.ia?.mirando > 0) {
+      y.raiz.worldToLocal(_miraV.copy(camera.position));
+      T.cabeza[1] = Math.max(-0.8, Math.min(0.8, Math.atan2(_miraV.x, _miraV.z)));
+      T.cabeza[0] = -0.15;
+    }
+    if (y.andando) {
+      // zancadas: piernas y brazos alternos, cadera y hombros girando
+      const s = Math.sin(y.paso || 0), c = Math.cos(y.paso || 0);
+      T.musloD[0] = 0.34 * s * f - 0.05; T.musloI[0] = -0.34 * s * f - 0.05;
+      T.rodillaD[0] = 0.12 + 0.75 * Math.max(0, -c) * f; T.rodillaI[0] = 0.12 + 0.75 * Math.max(0, c) * f;
+      T.hombroD[0] = -0.38 * s * f; T.hombroI[0] = 0.38 * s * f;
+      T.codoD[0] = -0.25 - 0.2 * Math.max(0, s); T.codoI[0] = -0.2 - 0.2 * Math.max(0, -s);
+      T.caderas[1] = -0.13 * s; T.pecho[1] = 0.2 * s; T.cabeza[1] *= 0.4; T.cabeza[1] -= 0.08 * s;
+      T.caderas[2] = 0.05 * c; T.pecho[0] += 0.1 + y.furia * 0.1; T.cabeza[0] -= 0.1;
+    }
+  } else if (y.fase === 'caido') {
+    poseAgonia(y, T);
+  }
+  // gesto (rugir, pisotón, arrancar…)
+  let vel = 9;
+  if (y.gesto) {
+    y.gesto.t += dt;
+    const k = Math.min(1, y.gesto.t / y.gesto.dur);
+    GESTOS[y.gesto.tipo]?.(T, k);
+    vel = 20;
+    if (k >= 1) y.gesto = null;
+  }
+  // se encoge un poco al recibir golpes
+  if (y.sacudida > 0) {
+    T.cabeza[0] -= 0.3 * y.sacudida; T.pecho[0] -= 0.12 * y.sacudida; T.cabeza[2] += 0.15 * y.sacudida * y.ladoGolpe;
+    y.sacudida = Math.max(0, y.sacudida - dt * 4);
+  }
+  const t = 1 - Math.exp(-dt * vel);
+  for (const n of NOMBRES_HUESOS) {
+    const p = y.pose[n], o = T[n];
+    p[0] += (o[0] - p[0]) * t; p[1] += (o[1] - p[1]) * t; p[2] += (o[2] - p[2]) * t;
+    y.huesos[n].quaternion.setFromEuler(_eu.set(p[0], p[1], p[2], 'XYZ'));
+  }
+  y.pose.bajada += (T.bajada - y.pose.bajada) * t;
+  y.modelo.position.y = -y.pose.bajada;
+}
+// punto de la mano del yeti en el mundo
+const FIN_MANO = { D: new THREE.Vector3(...HUESOS.codoD[2]).sub(new THREE.Vector3(...HUESOS.codoD[1])), I: new THREE.Vector3(...HUESOS.codoI[2]).sub(new THREE.Vector3(...HUESOS.codoI[1])) };
+function manoMundo(y, lado, v = new THREE.Vector3()) { return y.huesos['codo' + lado].localToWorld(v.copy(FIN_MANO[lado])); }
+
+
+// ---------------------------------------------------------------------
+//  Aurora boreal por todo el cielo
+// ---------------------------------------------------------------------
+// Cúpula alrededor del streamer: cortinas verticales de luz a cierta altura, por todo el cielo (sin cortes).
+// Se calcula como si las cortinas colgaran de verdad sobre el bosque: rayos verticales, borde de abajo verde
+// intenso y la parte alta violeta y difusa.
+const aurora = new THREE.Mesh(new THREE.SphereGeometry(140, 48, 24), new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.BackSide,
+  uniforms: { uT: { value: 0 } },
+  vertexShader: 'varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0); }',
+  fragmentShader: `uniform float uT; varying vec3 vDir;
+    float hs(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+    float ns(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(hs(i), hs(i + vec2(1.0, 0.0)), f.x), mix(hs(i + vec2(0.0, 1.0)), hs(i + vec2(1.0, 1.0)), f.x), f.y); }
+    float fb(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 3; i++) { s += a * ns(p); p = p * 2.03 + vec2(1.7, 9.2); a *= 0.5; } return s; }
+    void main(){
+      vec3 d = normalize(vDir);
+      float alto = d.y;
+      if (alto < 0.02) { gl_FragColor = vec4(0.0); return; }
+      vec3 acc = vec3(0.0);
+      for (int i = 0; i < 18; i++) {
+        float fi = float(i) / 17.0;
+        float h = 1.0 + fi * 1.7;                       // altura de esta capa de la cortina
+        vec2 q = d.xz * (h / alto);                     // dónde está esa capa sobre el bosque
+        float lin = q.y * 1.1 + sin(q.x * 0.55 + uT * 0.05) * 0.9 + fb(q * 0.22 + vec2(uT * 0.012, uT * 0.006)) * 3.2;
+        float id = floor(lin * 0.5);
+        float dist = abs(fract(lin * 0.5) - 0.5) * 2.0; // 0 en el centro de cada cortina
+        float banda = exp(-dist * dist * 40.0) + 0.12 * exp(-dist * dist * 4.0);
+        float existe = smoothstep(0.15, 0.6, ns(vec2(id * 3.1 + 0.5, q.x * 0.06 + uT * 0.015)));
+        float a = q.x * 0.9 + id * 7.0;                 // a lo largo de la cortina: rayos verticales
+        float rayos = 0.15 + 0.85 * pow(ns(vec2(a * 3.0, uT * 0.12 + id)), 2.5);
+        rayos *= 0.55 + 0.45 * ns(vec2(a * 8.0, uT * 0.35));
+        float perfil = exp(-fi * 2.4) * (0.3 + 0.7 * smoothstep(0.0, 0.07, fi));
+        vec3 col = mix(vec3(0.08, 1.0, 0.42), vec3(0.3, 0.95, 0.65), smoothstep(0.0, 0.35, fi));
+        col = mix(col, vec3(0.7, 0.22, 0.9), smoothstep(0.35, 1.0, fi));
+        acc += col * banda * existe * rayos * perfil;
+      }
+      acc *= 0.22 * smoothstep(0.02, 0.2, alto);
+      gl_FragColor = vec4(acc, 1.0);
+    }`,
+}));
+aurora.frustumCulled = false;
+aurora.renderOrder = -1;
+scene.add(aurora);
+
+// ---------------------------------------------------------------------
+//  EL YETI
+// ---------------------------------------------------------------------
+let plantillaYeti = null;
+async function cargarModelo() {
+  const gltf = await new GLTFLoader().loadAsync('modelos/yeti.glb', (e) => {
+    if (e.total) $('#carga-barra').style.width = Math.round(5 + 70 * e.loaded / e.total) + '%';
+  });
+  plantillaYeti = riggear(gltf.scene);
+}
+// pelo con capas (shells), igual que en el boceto; la cara se queda sin pelo
+const PELO = { capas: 22, largo: 0.06, dens: 150, raiz: 0xf3eee6, punta: 0xffffff,
+  recorte: 'if (vObj.z > 0.22 && vObj.y > 1.324 && vObj.y < 1.715 && abs(vObj.x) < 0.1725) discard;' };
+function pelo(malla) {
+  const { capas, largo, dens, raiz, punta, recorte } = PELO;
+  for (let i = 1; i <= capas; i++) {
+    const h = i / capas;
+    const m = new THREE.MeshStandardMaterial({ roughness: 0.9, color: new THREE.Color(raiz).lerp(new THREE.Color(punta), h) });
+    m.onBeforeCompile = (sh) => {
+      sh.uniforms.uH = { value: h };
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nuniform float uH; varying vec3 vObj;')
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+          vObj = position;
+          transformed += normal * uH * ${largo.toFixed(4)} + vec3(0.0, -uH * uH * ${(largo * 0.5).toFixed(4)}, 0.0);`);
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform float uH; varying vec3 vObj;\nfloat hsh(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }')
+        .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+          vec3 cel = floor(vObj * ${dens.toFixed(1)});
+          float r = hsh(cel);
+          vec3 f = fract(vObj * ${dens.toFixed(1)}) - 0.5;
+          float grosor = (1.0 - uH) * 0.9;
+          if (r < uH * 1.05 || dot(f.xz, f.xz) > grosor * grosor * 0.25) discard;
+          ${recorte}`);
+    };
+    const s = malla.isSkinnedMesh ? new THREE.SkinnedMesh(malla.geometry, m) : new THREE.Mesh(malla.geometry, m);
+    if (s.isSkinnedMesh) s.bind(malla.skeleton, malla.bindMatrix);
+    s.frustumCulled = false;
+    s.userData.pelo = true;
+    s.castShadow = i % 6 === 0;
+    s.raycast = () => {};
+    malla.add(s);
+  }
+}
+// zonas donde pegan las bolas (en las medidas del modelo)
+const ZONAS = [
+  { c: new THREE.Vector3(0, 1.62, 0.2), r: 0.28, h: 'cabeza' },  // cabeza
+  { c: new THREE.Vector3(0, 1.2, 0.08), r: 0.46, h: 'pecho' },  // pecho
+  { c: new THREE.Vector3(0, 0.85, 0.14), r: 0.42, h: 'caderas' }, // panza
+  { c: new THREE.Vector3(0, 0.4, 0.02), r: 0.32, h: 'caderas' },  // piernas
+];
+const BOCA = new THREE.Vector3(0, 1.47, 0.48);
+// centro de una zona en el mundo, siguiendo a su hueso
+function centroZona(y, z, v) {
+  const b = y.huesos?.[z.h];
+  if (!b) return v.copy(z.c).applyMatrix4(y.modelo.matrixWorld);
+  const r = HUESOS[z.h][1];
+  return b.localToWorld(v.set(z.c.x - r[0], z.c.y - r[1], z.c.z - r[2]));
+}
+// la boca sigue a la cabeza
+function bocaMundo(y) { return centroZona(y, { c: BOCA, h: 'cabeza' }, new THREE.Vector3()); }
+
+let yeti = null; // { raiz, cuerpo, modelo, vida, vidaMax, fase, nivel, escala, ... }
+const estado = { fase: 'cargando', pausa: false, nivel: 1 };
+let temblor = 0;
+const ranking = { villano: new Map(), heroe: new Map() };
+const CLASE = { villano: 'rojo', heroe: 'azul' };
+
+function crearYeti(nivel) {
+  const raiz = new THREE.Group();
+  scene.add(raiz);
+  const cuerpo = new THREE.Group(); // se cae (gira sobre los pies)
+  raiz.add(cuerpo);
+  const modelo = SkeletonUtils.clone(plantillaYeti); // se tambalea con los golpes; tiene esqueleto
+  cuerpo.add(modelo);
+  const bombillas = [], ojos = [], mats = [];
+  modelo.traverse((o) => {
+    if (!o.isMesh) return;
+    o.frustumCulled = false;
+    o.material = o.material.clone();
+    o.castShadow = true; o.receiveShadow = true;
+    mats.push({ m: o.material, color: o.material.color.clone(), emis: o.material.emissive?.clone(), ei: o.material.emissiveIntensity });
+    const e = o.material.emissive;
+    if (!e || e.r + e.g + e.b < 0.05) return;
+    if (o.material.emissiveMap) ojos.push({ m: o.material, base: o.material.emissiveIntensity, color: e.clone() });
+    else bombillas.push({ m: o.material, base: Math.max(1, o.material.emissiveIntensity), fase: rand(0, 6.28) });
+  });
+  const malla = modelo.getObjectByName('cuerpo');
+  if (malla) pelo(malla);
+  const escudo = crearEscudo();
+  escudo.position.set(0, 1.05, 0.03);
+  escudo.scale.set(1.08, 1.12, 1.0); // un poco más ancha: que no se salgan los brazos
+  escudo.userData.escala = escudo.scale.clone();
+  modelo.add(escudo);
+  const escala = 2.3 * Math.min(1.45, 1 + (nivel - 1) * 0.07); // ¡un gigante! (mucho más alto que los pinos y las casas)
+  raiz.scale.setScalar(escala);
+  const vida = Math.round(Number(Y().vida || 300) * (1 + (Number(Y().crecer) || 0) / 100 * (nivel - 1)));
+  const huesos = {};
+  for (const n of NOMBRES_HUESOS) huesos[n] = modelo.getObjectByName(n);
+  const cartel = crearCartelNeon();
+  // se coloca en el modelo y se pega al antebrazo (se mueve con él)
+  modelo.add(cartel); raiz.updateMatrixWorld(true);
+  huesos.hombroD?.attach(cartel);
+  return { raiz, cuerpo, modelo, huesos, cartel, pose: null, gesto: null, sacudida: 0, ladoGolpe: 1, escudo, escudoHasta: 0, bombillas, ojos, mats, vida, vidaMax: vida, fase: 'vivo', nivel, escala,
+    tamb: new THREE.Vector2(), tambV: new THREE.Vector2(), sigRugido: rand(6, 10), furia: 0, cuenta: null, sigGemido: 1.5, cura: 0 };
+}
+
+// ---------- cartel de neón "TikJaleo.com" enredado entre las luces (como el de la pared del árbol) ----------
+let texNeonYeti = null;
+function crearCartelNeon() {
+  texNeonYeti ||= (() => {
+    const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 512;
+    const g = cv.getContext('2d');
+    g.textBaseline = 'middle'; g.textAlign = 'left';
+    const linea = (partes, tam, y) => {
+      g.font = `italic 900 ${tam}px Georgia, "Times New Roman", serif`;
+      const total = partes.reduce((s, [t]) => s + g.measureText(t).width, 0);
+      for (const blur of [16, 3]) {
+        let x = (1024 - total) / 2;
+        for (const [t, c] of partes) { g.shadowColor = c; g.shadowBlur = blur; g.fillStyle = c; g.fillText(t, x, y); x += g.measureText(t).width; }
+      }
+    };
+    linea([['Tik', '#fff0d6'], ['Jaleo', '#ff3d50']], 230, 512 * 0.4);
+    linea([['.com', '#fff0d6']], 120, 512 * 0.8);
+    const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+    return t;
+  })();
+  // solo las letras de neón, pequeñas, enredadas entre las luces del brazo
+  const g = new THREE.Group();
+  const mat = new THREE.MeshBasicMaterial({ map: texNeonYeti, transparent: true, depthWrite: false, toneMapped: false });
+  const neon = new THREE.Mesh(new THREE.PlaneGeometry(0.32, 0.16), mat);
+  neon.userData.sinAO = true; neon.frustumCulled = false; neon.renderOrder = 2;
+  g.add(neon);
+  // brillo rojizo muy suave sobre el pelo de alrededor
+  const luz = new THREE.PointLight(0xff4a5a, 0.25, 0.9, 2);
+  luz.position.set(0, 0, 0.08);
+  g.add(luz);
+  // en el brazo derecho, entre las vueltas de la tira de luces (posición del modelo)
+  g.position.set(0.66, 1.08, 0.38);
+  g.rotation.set(0.7, 0.5, -0.12);
+  g.userData = { mat, luz };
+  return g;
+}
+
+// ---------- movimientos ----------
+function rugir(fuerza = 1) {
+  const y = yeti; if (!y || y.fase !== 'vivo') return;
+  sonidos.play('rugido', fuerza);
+  temblor = Math.max(temblor, 0.06 * fuerza * cercania(y.raiz.position, 10));
+  if (!y.gesto) gesto(y, 'rugido', 1.2 + 0.3 * Math.min(fuerza, 1.5));
+  // vaho y nieve que le sale de la boca
+  for (let i = 0; i < 6; i++) esperar(0.15 + i * 0.07, () => nube(bocaMundo(y).add(new THREE.Vector3(rand(-0.1, 0.1), 0, 0.2 + i * 0.08)), 0.5 + i * 0.12, 0.9));
+}
+function tambalear(y, dt) {
+  y.tambV.x += -y.tamb.x * 50 * dt - y.tambV.x * 5 * dt;
+  y.tambV.y += -y.tamb.y * 50 * dt - y.tambV.y * 5 * dt;
+  y.tamb.x += y.tambV.x * dt; y.tamb.y += y.tambV.y * dt;
+  y.modelo.rotation.x = y.tamb.x * 0.1;
+  y.modelo.rotation.z = y.tamb.y * 0.1;
+}
+function actualizarYeti(dt) {
+  const y = yeti; if (!y) return;
+  tambalear(y, dt);
+  poseYeti(y, dt);
+  // el neón parpadea muy de vez en cuando; muerto, se apaga
+  if (y.cartel) {
+    const k = y.fase === 'muerto' ? 0.1 : Math.sin(reloj * 0.7) > 0.995 || (y.fase === 'caido' && Math.sin(reloj * 23) > 0.6) ? 0.45 : 1.15;
+    y.cartel.userData.mat.color.setScalar(k);
+    y.cartel.userData.luz.intensity = 0.6 * k;
+  }
+  // luces de Navidad parpadeando
+  for (const b of y.bombillas) b.m.emissiveIntensity = b.base * (0.55 + 0.45 * Math.max(0, Math.sin(reloj * 2.2 + b.fase)) + (y.fase === 'caido' ? -0.3 * Math.random() : 0));
+  // ojos: rojos de furia cuando revive; casi apagados cuando agoniza
+  y.furia = Math.max(0, y.furia - dt / 7);
+  for (const o of y.ojos) {
+    o.m.emissive.copy(o.color).lerp(_cRojo, Math.min(1, y.furia * 1.5));
+    o.m.emissiveIntensity = y.fase === 'caido' ? o.base * (0.25 + 0.2 * Math.random()) : o.base * (1 + y.furia * 3);
+  }
+  // brillo verde cuando le curan
+  y.cura = Math.max(0, y.cura - dt * 1.2);
+  luzCura.intensity = y.cura * 6;
+  luzCura.position.copy(y.raiz.position).add(_v.set(0, 1.2 * y.escala, 1.2));
+  if (y.escudo.visible) {
+    y.escudo.material.uniforms.uT.value = reloj;
+    y.escudo.material.uniforms.uGolpe.value *= Math.pow(0.02, dt);
+    if (y.escudoHasta && reloj > y.escudoHasta) quitarEscudo();
+  }
+  if (estado.pausa) return;
+  if (y.fase === 'vivo') {
+    // respira y se balancea
+    y.modelo.scale.set(1 + Math.sin(reloj * 1.6) * 0.008, 1 + Math.sin(reloj * 1.6 + 0.4) * 0.012, 1);
+    y.sigRugido -= dt;
+    if (y.sigRugido <= 0) { y.sigRugido = rand(8, 15); rugir(0.8); }
+  } else if (y.fase === 'caido') {
+    if (y.tumbado) agonizar(y, dt);
+  }
+}
+const _cRojo = new THREE.Color(0xff1a10);
+const luzCura = new THREE.PointLight(0x50ff80, 0, 6, 1.5);
+scene.add(luzCura);
+
+// ---------- vida ----------
+const fmt = (n) => Math.ceil(n).toLocaleString('es-ES');
+function pintarVida() {
+  const y = yeti; if (!y) return;
+  const pct = Math.max(0, y.vida / y.vidaMax * 100);
+  $('#vida').style.width = pct + '%';
+  $('#perdida').style.width = pct + '%';
+  $('#vida-num').textContent = y.fase === 'muerto' ? '💀' : `❤ ${fmt(y.vida)}`;
+}
+function golpeBarra() { const b = $('#vida-yeti'); b.classList.remove('golpe'); void b.offsetWidth; b.classList.add('golpe'); }
+function danar(n, donde, grande) {
+  const y = yeti;
+  if (!y || y.fase !== 'vivo' || estado.fase !== 'jugando') return;
+  y.vida = Math.max(0, y.vida - n);
+  etiqueta(`−${Math.round(n * 10) / 10 >= 1 ? fmt(n) : Math.round(n * 10) / 10}`, 'azul' + (grande ? ' grande' : ''), donde, grande ? 1.4 : 0.7);
+  golpeBarra();
+  pintarVida();
+  if (y.vida <= 0) caer();
+  else if (grande) rugir(1);
+}
+function curar(n, usuario) {
+  const y = yeti;
+  if (!y || y.fase === 'muerto' || estado.fase === 'fin') return;
+  y.vida += n;
+  y.vidaMax = Math.max(y.vidaMax, y.vida);
+  y.cura = Math.min(1.5, y.cura + 0.6 + n / y.vidaMax);
+  etiqueta(`❤ +${fmt(n)}`, 'cura' + (n >= y.vidaMax * 0.1 ? ' grande' : ''), y.raiz.position.clone().add(new THREE.Vector3(rand(-0.4, 0.4), 2.2 * y.escala, 0.3)), 1.4);
+  remolinoVerde(Math.min(50, 10 + n * 0.4));
+  sonidos.play('reparar');
+  pintarVida();
+  if (y.fase === 'caido') levantarse(usuario);
+}
+// partículas verdes que suben girando alrededor del yeti
+const matCura = new THREE.MeshBasicMaterial({ color: 0x6dff9a, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+function remolinoVerde(n) {
+  const y = yeti; if (!y) return;
+  const c = y.raiz.position;
+  for (let i = 0; i < n; i++) {
+    const m = new THREE.Mesh(geoTrozo, matCura);
+    m.scale.setScalar(rand(0.015, 0.03));
+    scene.add(m);
+    const a0 = rand(0, Math.PI * 2), r = rand(0.7, 1.1) * y.escala, y1 = rand(1.2, 2.4) * y.escala;
+    esperar(i / n * 0.5, () => animar(1.1, (k) => {
+      const a = a0 + k * 5;
+      m.position.set(c.x + Math.sin(a) * r * (1 - k * 0.5), k * y1, c.z + Math.cos(a) * r * (1 - k * 0.5));
+    }, () => scene.remove(m)));
+  }
+}
+
+// ---------- caída, agonía y cuenta atrás ----------
+function caer() {
+  const y = yeti;
+  y.fase = 'caido';
+  quitarEscudo();
+  sonidos.play('rugido', 1.3);
+  const lado = -1;
+  y.andando = false;
+  y.accion = false;
+  y.agonia = null; y.tumbado = false;
+  gesto(y, 'desplome', 1.5);
+  esperar(1.25, () => {
+    y.gesto = null;
+    animar(0.75, (k) => {
+      const e = ease.inQuad(k);
+      y.cuerpo.rotation.z = lado * e * Math.PI / 2 * 0.96;
+      y.cuerpo.position.y = e * 0.4;
+      y.cuerpo.position.x = -e * 0.95;
+    }, () => {
+      sonidos.play('derrumbe');
+      temblor = Math.max(temblor, 0.22 * cercania(y.raiz.position, 12));
+      soltarTrozos(centroTumbado(y, 0.2), 120, { vel: 3, tam: 0.04 });
+      aplastarAlrededor(centroTumbado(y, 0), 1.2 * y.escala);
+      for (let i = 0; i < 8; i++) esperar(i * 0.05, () => nube(centroTumbado(y, 0.25).add(new THREE.Vector3(rand(-1, 1) * y.escala, 0, rand(-0.4, 0.5))), rand(0.9, 1.5), 1.6));
+      // rebote al chocar contra el suelo
+      animar(0.4, (k) => { y.cuerpo.rotation.z = lado * (Math.PI / 2 * 0.96 - Math.sin(Math.PI * k) * 0.06); }, () => { y.tumbado = true; });
+      empezarCuenta();
+    });
+  });
+}
+function empezarCuenta() {
+  const total = Math.round(Number(Y().cuenta_atras ?? 30));
+  if (!(total > 0)) return morir();
+  yeti.cuenta = { n: total, t: 0 };
+  sonidos.play('alarma');
+  $('#vida-yeti').classList.add('peligro');
+  pintarCuenta(true);
+}
+function pintarCuenta(tic) {
+  const el = $('#cuenta'), c = yeti?.cuenta;
+  if (!c) return;
+  el.classList.remove('oculto');
+  el.classList.toggle('final', c.n <= 5);
+  const n = el.querySelector('.c-num');
+  n.textContent = c.n;
+  if (tic) { n.classList.remove('tic'); void n.offsetWidth; n.classList.add('tic'); }
+}
+function ocultarCuenta() {
+  $('#cuenta').classList.add('oculto');
+  $('#vida-yeti').classList.remove('peligro');
+}
+const _pc = new THREE.Vector3();
+function actualizarCuenta(dt) {
+  const y = yeti, c = y?.cuenta;
+  if (!c) return;
+  // la cuenta va fija en pantalla (el streamer puede estar mirando a cualquier lado)
+  const el = $('#cuenta');
+  el.style.left = '50%';
+  el.style.top = '42%';
+  if (estado.fase !== 'jugando' || estado.pausa) return;
+  c.t += dt;
+  const dur = c.n <= 5 ? 2 : 1; // los últimos 5 segundos tardan el doble
+  if (c.t < dur) return;
+  c.t -= dur;
+  c.n--;
+  if (c.n <= 0) { y.cuenta = null; ocultarCuenta(); morir(); return; }
+  sonidos.play('tic', c.n <= 5);
+  pintarCuenta(true);
+}
+// los héroes pueden acortar la agonía
+function acortarCuenta(seg, usuario) {
+  const c = yeti?.cuenta; if (!c) return;
+  c.n = Math.max(1, c.n - seg);
+  c.t = 0;
+  pintarCuenta(true);
+  etiqueta(`⏱ −${seg} s`, 'azul grande', centroTumbado(yeti, 1.2), 1.3);
+}
+function levantarse(usuario) {
+  const y = yeti;
+  y.fase = 'levantando';
+  y.cuenta = null;
+  ocultarCuenta();
+  sonidos.play('salvado');
+  etiqueta('¡HA REVIVIDO!', 'cura grande', y.raiz.position.clone().add(new THREE.Vector3(0, 2.3 * y.escala, 0)), 1.8);
+  y.tumbado = false; y.agonia = null; y.modelo.scale.set(1, 1, 1);
+  const z0 = y.cuerpo.rotation.z, py0 = y.cuerpo.position.y, x0 = y.cuerpo.position.x;
+  animar(0.9, (k) => {
+    const e = ease.outBack(k);
+    y.cuerpo.rotation.z = z0 * (1 - e);
+    y.cuerpo.position.y = py0 * (1 - Math.min(1, e));
+    y.cuerpo.position.x = x0 * (1 - Math.min(1, e));
+  }, () => {
+    y.cuerpo.rotation.z = 0; y.cuerpo.position.set(0, 0, 0);
+    y.fase = 'vivo';
+    y.furia = 1;
+    esperar(0.5, comprobarVictoriaYeti); // si mientras agonizaba aplastó la última casa
+    y.sigRugido = rand(8, 12);
+    rugir(1.5);
+    soltarTrozos(y.raiz.position.clone().setY(y.raiz.position.y + 0.3), 60, { vel: 2.5, tam: 0.035 });
+  });
+}
+function morir() {
+  const y = yeti;
+  y.fase = 'muerto';
+  estado.fase = 'fin';
+  sonidos.play('gemido');
+  pintarVida();
+  y.tumbado = false;
+  nube(bocaMundo(y), 0.7, 2.2);
+  // se congela entero…
+  const hielo = new THREE.Color(0x9fd8ff);
+  animar(1.2, (k) => {
+    for (const d of y.mats) {
+      d.m.color.copy(d.color).lerp(hielo, k * 0.8);
+      if (d.m.emissive) { d.m.emissive.copy(d.emis || _cRojo).lerp(new THREE.Color(0x3aa8ff), k); d.m.emissiveIntensity = 0.2 + k * 0.6; }
+    }
+    y.modelo.traverse((o) => { if (o.userData.pelo) o.material.color.lerp(hielo, k * 0.1); });
+  }, () => {
+    // …y revienta en mil trozos
+    sonidos.play('hielo');
+    sonidos.play('derrumbe');
+    sonidos.play('bolazo');
+    temblor = Math.max(temblor, 0.3 * cercania(y.raiz.position, 14));
+    const c = centroTumbado(y, 0.35);
+    soltarTrozos(c, 420, { vel: 4.5, tam: 0.05, arriba: 2.5 });
+    for (let i = 0; i < 12; i++) esperar(i * 0.04, () => nube(c.clone().add(new THREE.Vector3(rand(-1.2, 1.2) * y.escala, rand(0, 0.8), rand(-0.5, 0.5))), rand(1, 1.8), 1.8));
+    scene.remove(y.raiz);
+    // win para el streamer
+    esperar(0.9, () => {
+      Y().wins = (Number(Y().wins) || 0) + 1;
+      guardarWins();
+      pintarWins(true);
+      sonidos.play('punto');
+      sonidos.play('ganar');
+      mostrarBanner();
+      esperar(Math.max(4, Number(Y().reinicio_segundos) || 9), () => nuevoYeti(estado.nivel + 1));
+    });
+  });
+}
+// el yeti gana la ronda si arrasa todas las cabañas
+function comprobarVictoriaYeti() {
+  const y = yeti;
+  if (!y || y.fase !== 'vivo' || estado.fase !== 'jugando') return;
+  if (destruibles.some((d) => d.tipo === 'casa' && d.vivo)) return;
+  estado.fase = 'fin';
+  y.andando = false;
+  ocultarCuenta();
+  // se gira hacia el streamer, se golpea el pecho y ruge
+  const giro0 = y.raiz.rotation.y, giro1 = giro0 + difAngulo(Math.atan2(jugador.pos.x - y.raiz.position.x, jugador.pos.z - y.raiz.position.z), giro0);
+  animar(0.8, (k) => { y.raiz.rotation.y = giro0 + (giro1 - giro0) * ease.inOutSine(k); });
+  esperar(0.8, () => { gesto(y, 'pecho', 1.6); rugir(1.8); });
+  esperar(2.6, () => {
+    Y().wins_yeti = (Number(Y().wins_yeti) || 0) + 1;
+    guardarWins();
+    pintarWins(false, true);
+    sonidos.play('derrumbe');
+    mostrarBanner('yeti');
+    esperar(Math.max(4, Number(Y().reinicio_segundos) || 9), () => nuevoYeti(estado.nivel));
+  });
+}
+function mostrarBanner(quien = 'tu') {
+  if (quien === 'yeti') {
+    const b = $('#banner');
+    b.innerHTML = `
+      <div class="b-velo"></div><div class="b-rayos"></div>
+      <div class="b-caja">
+        <div class="b-victoria">¡EL YETI GANA!</div>
+        <div class="b-equipo"><span>HA ARRASADO TODAS LAS CABAÑAS</span></div>
+        <div class="b-marcador"><span class="azul">${Number(Y().wins) || 0}</span><span class="b-wins">TÚ · YETI</span><span class="rojo gana">${Number(Y().wins_yeti) || 0}</span></div>
+        <div class="b-otra">Vuelve a intentarlo: el bosque se reconstruye…</div>
+      </div>`;
+    b.className = 'rojo';
+    return;
+  }
+  const b = $('#banner');
+  const top = [...ranking.heroe.entries()].sort((a, c) => c[1] - a[1])[0];
+  const confeti = Array.from({ length: 46 }, (_, i) => {
+    const color = i % 3 === 0 ? '#f5c445' : i % 3 === 1 ? '#4d9bff' : '#fff0d6';
+    return `<i style="left:${(i * 37) % 100}%;background:${color};animation-delay:${(i % 12) * 0.12}s;animation-duration:${2.4 + (i % 5) * 0.35}s;--giro:${(i % 2 ? 1 : -1) * (360 + i * 25)}deg;--dx:${((i * 53) % 60) - 30}px"></i>`;
+  }).join('');
+  b.innerHTML = `
+    <div class="b-velo"></div><div class="b-rayos"></div><div class="b-confeti">${confeti}</div>
+    <div class="b-caja">
+      <div class="b-victoria">¡YETI DERRIBADO!</div>
+      <div class="b-equipo"><span>YETI ${estado.nivel}</span></div>
+      <div class="b-marcador"><span class="azul gana">${Number(Y().wins) || 0}</span><span class="b-wins">TÚ · YETI</span><span class="rojo">${Number(Y().wins_yeti) || 0}</span></div>
+      ${top ? `<div class="b-mvp"><span class="corona">👑</span><span class="et">MVP</span><b>${esc(top[0])}</b><small>${top[1]} 🪙</small></div>` : ''}
+    </div>`;
+  b.className = 'azul';
+}
+function nuevoYeti(nivel) {
+  $('#banner').className = 'oculto';
+  if (yeti) scene.remove(yeti.raiz);
+  for (const p of proyectiles) scene.remove(p.m);
+  proyectiles.length = 0;
+  colaBolas = 0;
+  limpiarTrozos();
+  ocultarCuenta();
+  estado.nivel = nivel;
+  reconstruirPueblo();
+  yeti = crearYeti(nivel);
+  yeti.raiz.position.copy(SALIDA_YETI);
+  ajustar();
+  $('#ronda').innerHTML = `<small>YETI</small><b>${nivel}</b>`;
+  pintarVida();
+  // sale de debajo de la nieve
+  const y = yeti;
+  y.raiz.position.y = -2.6 * y.escala;
+  sonidos.play('avalancha');
+  temblor = 0.1;
+  const suelo = alturaSuelo(SALIDA_YETI.x, SALIDA_YETI.z);
+  for (let i = 0; i < 8; i++) esperar(i * 0.1, () => nube(SALIDA_YETI.clone().add(new THREE.Vector3(rand(-1, 1), 0.2, rand(-0.5, 0.6))), 1.2, 1.4));
+  soltarTrozos(SALIDA_YETI.clone().setY(suelo + 0.2), 120, { vel: 3, tam: 0.04 });
+  animar(1.1, (k) => { y.raiz.position.y = suelo - 2.6 * y.escala * (1 - ease.outBack(k)); }, () => {
+    y.raiz.position.y = suelo;
+    estado.fase = 'jugando';
+    rugir(1.3);
+  });
+}
+
+// ---------- escudo (armadura de hielo) ----------
+function ponerEscudo(seg) {
+  const y = yeti;
+  if (!y || y.fase !== 'vivo') return;
+  y.escudoHasta = Math.max(y.escudoHasta, reloj) + seg;
+  if (!y.escudo.visible) {
+    y.escudo.visible = true;
+    const s0 = y.escudo.userData.escala;
+    animar(0.4, (k) => { y.escudo.material.uniforms.uFuerza.value = ease.outBack(k); y.escudo.scale.copy(s0).multiplyScalar(0.6 + 0.4 * ease.outBack(k)); });
+  }
+  sonidos.play('escudo');
+  $('#vida-yeti').classList.add('escudo');
+}
+function quitarEscudo() {
+  const y = yeti;
+  if (!y || !y.escudo.visible) return;
+  y.escudoHasta = 0;
+  soltarTrozos(y.escudo.getWorldPosition(new THREE.Vector3()), 25, { vel: 2.5, tam: 0.02 });
+  sonidos.play('hielo');
+  const s0 = y.escudo.userData.escala;
+  animar(0.3, (k) => { y.escudo.material.uniforms.uFuerza.value = 1 - k; y.escudo.scale.copy(s0).multiplyScalar(1 + k * 0.15); }, () => { y.escudo.visible = false; y.escudo.scale.copy(s0); });
+  $('#vida-yeti').classList.remove('escudo');
+}
+
+// ---------------------------------------------------------------------
+//  BOLAS DE NIEVE (las del streamer y las de los regalos)
+// ---------------------------------------------------------------------
+const geoBola = (() => {
+  const g = new THREE.IcosahedronGeometry(1, 3), p = g.attributes.position, v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); v.multiplyScalar(1 + Math.sin(v.x * 9) * Math.sin(v.y * 7) * Math.sin(v.z * 8) * 0.07); p.setXYZ(i, v.x, v.y, v.z); }
+  g.computeVertexNormals();
+  return g;
+})();
+const matBola = new THREE.MeshStandardMaterial({ color: 0xf6f9ff, roughness: 0.85, emissive: 0x2a3a55, emissiveIntensity: 0.25 });
+const proyectiles = [];
+const raycaster = new THREE.Raycaster();
+const _ray = new THREE.Ray(), _esf = new THREE.Sphere(), _hit = new THREE.Vector3();
+// punto del yeti donde apunta un rayo (o uno al azar del pecho si no le da)
+function puntoEnYeti(ray) {
+  const y = yeti;
+  y.modelo.updateMatrixWorld(true);
+  let mejor = null, mejorD = Infinity;
+  if (ray) for (const z of ZONAS) {
+    centroZona(y, z, _esf.center);
+    _esf.radius = z.r * y.escala;
+    if (ray.intersectSphere(_esf, _hit)) { const d = _hit.distanceTo(ray.origin); if (d < mejorD) { mejorD = d; mejor = _hit.clone(); } }
+  }
+  if (mejor) return mejor;
+  const z = ZONAS[1 + Math.floor(Math.random() * 2)];
+  const p = z.c.clone().add(new THREE.Vector3(rand(-0.6, 0.6) * z.r, rand(-0.6, 0.6) * z.r, z.r * 0.9));
+  return p.applyMatrix4(y.modelo.matrixWorld);
+}
+function lanzar(desde, destino, { tam = 0.08, dur = null, alto = 0.25, dano = Number(Y().dano_bola) || 1, grande = false, streamer = false, falla = false } = {}) {
+  const m = new THREE.Mesh(geoBola, matBola);
+  m.scale.setScalar(tam);
+  m.castShadow = true;
+  m.position.copy(desde);
+  scene.add(m);
+  const d = desde.distanceTo(destino);
+  proyectiles.push({ m, desde: desde.clone(), destino, t: 0, dur: dur || 0.14 + d * 0.035, alto: alto + d * 0.02, dano, grande, tam, streamer, falla, giro: new THREE.Vector3(rand(-12, 12), rand(-12, 12), 0) });
+  sonidos.play('lanzar');
+}
+function moverProyectiles(dt) {
+  for (let i = proyectiles.length - 1; i >= 0; i--) {
+    const p = proyectiles[i];
+    p.t += dt;
+    const k = Math.min(1, p.t / p.dur);
+    p.m.position.lerpVectors(p.desde, p.destino, k);
+    p.m.position.y += Math.sin(Math.PI * k) * p.alto;
+    p.m.rotation.x += p.giro.x * dt; p.m.rotation.y += p.giro.y * dt;
+    if (k >= 1) { scene.remove(p.m); proyectiles.splice(i, 1); impacto(p); }
+  }
+}
+function impacto(p) {
+  soltarTrozos(p.destino, p.grande ? 70 : 9, { vel: p.grande ? 3.5 : 1.5, tam: p.grande ? 0.05 : 0.02, dir: _v.copy(p.destino).sub(p.desde).normalize().multiplyScalar(-0.6) });
+  nube(p.destino, p.grande ? 1.5 : (p.streamer ? 0.12 : 0.35), p.grande ? 1.3 : 0.6);
+  const y = yeti;
+  if (!y || p.falla) return;
+  if (y.escudo.visible && y.fase === 'vivo') {
+    y.escudo.material.uniforms.uGolpe.value = 1;
+    sonidos.play('hielo');
+    etiqueta('🛡️', 'escudo', p.destino, 0.6);
+    if (p.grande) quitarEscudo(); // la bola gigante rompe la armadura
+    return;
+  }
+  const dir = _v.copy(p.destino).sub(p.desde).normalize();
+  const f = p.grande ? 1.4 : 0.3;
+  y.tambV.x += dir.z * f * 2.2 - f * 0.6; y.tambV.y -= dir.x * f * 2.2;
+  y.sacudida = Math.min(1, y.sacudida + (p.grande ? 1 : 0.35)); y.ladoGolpe = Math.random() < 0.5 ? 1 : -1;
+  sonidos.play(p.grande ? 'bolazo' : 'impacto', p.grande ? 1 : 0.6);
+  if (p.grande) temblor = Math.max(temblor, 0.14);
+  if (p.streamer) sumarCombo();
+  danar(p.dano, p.destino, p.grande);
+}
+
+// racha de bolazos seguidos del streamer
+const combo = { n: 0, t: 0 };
+function sumarCombo() {
+  combo.n++; combo.t = 1.2;
+  if (combo.n < 5) return;
+  const el = $('#combo');
+  el.innerHTML = `🔥 x${combo.n}`;
+  el.classList.remove('oculto', 'pum'); void el.offsetWidth; el.classList.add('pum');
+}
+function moverCombo(dt) {
+  if (combo.t <= 0) return;
+  combo.t -= dt;
+  if (combo.t <= 0) { combo.n = 0; $('#combo').classList.add('oculto'); }
+}
+
+// ---------- regalos que tiran bolas ----------
+let colaBolas = 0, esperaCola = 0;
+function actualizarCola(dt) {
+  esperaCola -= dt;
+  if (!colaBolas || esperaCola > 0 || !yeti || yeti.fase !== 'vivo' || estado.fase !== 'jugando') return;
+  colaBolas--;
+  esperaCola = Math.max(0.03, 0.12 - colaBolas * 0.002);
+  // las tiran ayudantes desde los lados del bosque
+  const a = rand(0, Math.PI * 2), r = rand(2.5, 4) * yeti.escala;
+  const desde = yeti.raiz.position.clone().add(new THREE.Vector3(Math.sin(a) * r, rand(0.2, 0.6), Math.cos(a) * r));
+  lanzar(desde, puntoEnYeti(null), { alto: 0.5 });
+}
+function bolazo(dano) {
+  if (!yeti || yeti.fase !== 'vivo') return;
+  const desde = camera.position.clone().add(new THREE.Vector3(rand(-1.5, 1.5), 3.5, 0));
+  const destino = puntoEnYeti(null);
+  lanzar(desde, destino, { tam: 0.4 * yeti.escala, dur: 0.8, alto: 0.6, dano, grande: true });
+  sonidos.play('lanzar');
+}
+function avalancha(dano) {
+  const y = yeti;
+  if (!y || y.fase !== 'vivo') return;
+  quitarEscudo();
+  sonidos.play('avalancha');
+  const n = 16;
+  for (let i = 0; i < n; i++) {
+    esperar(i * 0.1, () => {
+      if (!yeti || yeti.fase !== 'vivo') return;
+      const destino = puntoEnYeti(null);
+      const desde = destino.clone().add(new THREE.Vector3(rand(-0.5, 0.5), 5, rand(-0.3, 0.3)));
+      const m = new THREE.Mesh(geoBola, matBola);
+      m.scale.setScalar(rand(0.14, 0.26));
+      m.castShadow = true;
+      m.position.copy(desde);
+      scene.add(m);
+      proyectiles.push({ m, desde, destino, t: 0, dur: 0.55, alto: 0, dano: dano / n, grande: i === n - 1, tam: 0.2, giro: new THREE.Vector3(rand(-6, 6), rand(-6, 6), 0) });
+    });
+  }
+  temblor = Math.max(temblor, 0.08);
+}
+
+// ---------------------------------------------------------------------
+//  Wins (se guardan en la configuración)
+// ---------------------------------------------------------------------
+function pintarWins(sube, delYeti) {
+  const el = $('#wins');
+  el.innerHTML = `<span class="w-tu"><small>TÚ</small><b>${Number(Y().wins) || 0}</b></span><span class="w-sep">WINS</span><span class="w-yeti"><b>${Number(Y().wins_yeti) || 0}</b><small>YETI</small></span>`;
+  if (delYeti) { el.classList.remove('sube-yeti'); void el.offsetWidth; el.classList.add('sube-yeti'); return; }
+  if (sube) { el.classList.remove('sube'); void el.offsetWidth; el.classList.add('sube'); }
+}
+let guardando = Promise.resolve();
+function guardarWins() {
+  const wins = Number(Y().wins) || 0, wins_yeti = Number(Y().wins_yeti) || 0;
+  guardando = guardando.then(async () => {
+    try {
+      const actual = await (await fetch('/api/config', { cache: 'no-store' })).json();
+      await fetch('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...actual, yeti: { ...(actual.yeti || {}), wins, wins_yeti } }) });
+    } catch { /* sin servidor: solo en esta sesión */ }
+  });
+}
+
+// ---------------------------------------------------------------------
+//  Regalos
+// ---------------------------------------------------------------------
+function pintarLeyenda() {
+  const cols = { villano: [], heroe: [] };
+  for (const [clave, r] of Object.entries(Y().regalos || {})) {
+    const a = ACCIONES[r.accion];
+    if (!a) continue;
+    cols[a.bando].push({ v: Number(r.valor) || 0, html: `<div class="regalo-item"><div class="ico">${icono(clave, r)}${r.valor ? `<span class="monedas">${r.valor}</span>` : ''}</div><div class="efecto contorno">${esc(a.efecto(Number(r.cantidad) || 1))}</div></div>` });
+  }
+  $('#leyenda-rojo').innerHTML = '<div class="l-titulo villano contorno">😈 Curan al yeti</div>' + cols.villano.sort((x, y) => x.v - y.v).slice(0, 7).map((c) => c.html).join('');
+  $('#leyenda-azul').innerHTML = '<div class="l-titulo heroe contorno">💪 Te ayudan</div>' + cols.heroe.sort((x, y) => x.v - y.v).slice(0, 7).map((c) => c.html).join('');
+  ajustarHud();
+}
+function pintarRanking() {
+  for (const [bando, id] of [['villano', '#rank-rojo'], ['heroe', '#rank-azul']]) {
+    const lista = [...ranking[bando].entries()].sort((a, b) => b[1] - a[1]).slice(0, 3);
+    const el = $(id);
+    el.classList.toggle('con', lista.length > 0);
+    el.querySelector('ol').innerHTML = lista.map(([u, v], i) => `<li><span>${['🥇', '🥈', '🥉'][i]} ${esc(u)}</span><span class="m">${v}</span></li>`).join('');
+  }
+}
+// m = { accion, cantidad, repeticiones, usuario, clave, regalo, emoji, valor }
+function recibirRegalo(m) {
+  const a = ACCIONES[m.accion];
+  if (!a) return;
+  const usuario = m.usuario || 'Anónimo';
+  const reps = Math.max(1, Math.min(Number(m.repeticiones) || 1, 200));
+  const cantidad = Math.max(1, Number(m.cantidad) || 1);
+  const sumado = ['curar', 'bolas', 'escudo'].includes(m.accion);
+  const total = m.accion === 'win_mas' || m.accion === 'win_menos' ? Math.min(cantidad * reps, 9999) : sumado ? cantidad * reps : cantidad;
+  if (m.valor > 0) { ranking[a.bando].set(usuario, (ranking[a.bando].get(usuario) || 0) + m.valor); pintarRanking(); }
+  const r = (m.clave && Y().regalos[m.clave]) || {};
+  const kc = `${usuario}|${m.clave || m.regalo}|${m.accion}`;
+  const ahora = performance.now();
+  let co = combos.get(kc);
+  const grande = m.accion === 'bolazo' || m.accion === 'avalancha' || (m.accion === 'curar' && yeti && total >= yeti.vidaMax * 0.15);
+  if (!co || ahora - co.t > 2500 || m.accion === 'bolazo' || m.accion === 'avalancha') co = { total: 0, reps: 0 };
+  co.total += total; co.reps += reps; co.t = ahora;
+  combos.set(kc, co);
+  if (combos.size > 200) for (const [k, v] of combos) if (ahora - v.t > 5000) combos.delete(k);
+  popup(`<span class="icono">${icono(m.clave || '', { ...r, emoji: m.emoji || r.emoji })}</span><span class="txt">${a.texto(esc(usuario), co.total)}<span class="regalo">${esc(m.regalo || r.nombre || '')}${co.reps > 1 ? ' ×' + co.reps : ''}</span></span>`, CLASE[a.bando], grande, kc);
+  if (m.accion === 'win_mas' || m.accion === 'win_menos') {
+    Y().wins = Math.max(0, (Number(Y().wins) || 0) + (m.accion === 'win_mas' ? total : -total));
+    guardarWins();
+    pintarWins(m.accion === 'win_mas');
+    sonidos.play(m.accion === 'win_mas' ? 'punto' : 'hielo');
+    return;
+  }
+  if (estado.fase !== 'jugando' || !yeti) return;
+  const caido = yeti.fase === 'caido';
+  switch (m.accion) {
+    case 'curar': curar(total, usuario); break;
+    case 'escudo': ponerEscudo(Math.min(total, 120)); break;
+    case 'bolas': if (!caido) colaBolas = Math.min(colaBolas + total, 400); break;
+    case 'bolazo': if (caido) acortarCuenta(3 * Math.min(reps, 5), usuario); else for (let i = 0; i < Math.min(reps, 5); i++) esperar(i * 0.6, () => bolazo(cantidad)); break;
+    case 'avalancha': if (caido) acortarCuenta(8 * Math.min(reps, 3), usuario); else for (let i = 0; i < Math.min(reps, 3); i++) esperar(i * 2, () => avalancha(cantidad)); break;
+  }
+}
+// las teclas de prueba usan el regalo configurado para esa acción
+function regaloDePrueba(accion, mayor = false) {
+  const pares = Object.entries(Y().regalos).filter(([, r]) => r.accion === accion).sort(([, a], [, b]) => (a.valor || 0) - (b.valor || 0));
+  const [clave, r] = (mayor ? pares[pares.length - 1] : pares[0]) || ['', { cantidad: { curar: 20, bolas: 5, escudo: 10, bolazo: 30, avalancha: 200 }[accion] || 1 }];
+  recibirRegalo({ accion, cantidad: r.cantidad, repeticiones: 1, usuario: elegir(NOMBRES_PRUEBA), clave, regalo: r.nombre || clave, emoji: r.emoji, valor: Number(r.valor) || 1 });
+}
+
+// ---------------------------------------------------------------------
+//  Conexión con la app
+// ---------------------------------------------------------------------
+async function cargarConfig() {
+  try { const r = await fetch('/api/config', { cache: 'no-store' }); if (r.ok) aplicarConfig(await r.json()); } catch { /* valores por defecto */ }
+}
+function conectar() {
+  if (!location.protocol.startsWith('http')) return;
+  let ws;
+  try { ws = new WebSocket(`ws://${location.host}/ws`); } catch { return; }
+  ws.onmessage = (e) => {
+    let m; try { m = JSON.parse(e.data); } catch { return; }
+    if (m.tipo === 'yeti') recibirRegalo(m);
+    else if (m.tipo === 'control' && m.orden === 'reiniciar') reiniciarTodo();
+    else if (m.tipo === 'config') cargarConfig();
+    else if (m.tipo === 'imagenes_regalos') cargarImagenesRegalos();
+  };
+  ws.onclose = () => setTimeout(conectar, 1500);
+  ws.onerror = () => {};
+}
+function reiniciarTodo() {
+  if (estado.fase === 'cargando') return;
+  ranking.villano.clear(); ranking.heroe.clear(); pintarRanking();
+  nuevoYeti(1);
+}
+
+// ---------------------------------------------------------------------
+//  Teclado (pruebas sin directo)
+// ---------------------------------------------------------------------
+const NOMBRES_PRUEBA = ['Pepe_23', 'LaMari_08', 'xX_Dani_Xx', 'Lucia.bcn', 'ElTito99', 'Manue_Flo', 'saraa_mx', 'Javi_Gamer', 'NachoNoche', 'Valen_ar'];
+const TECLAS = {
+  Digit1: ['curar', false], Digit2: ['curar', true], Digit3: ['escudo', false],
+  Digit4: ['bolas', false], Digit5: ['bolas', true], Digit6: ['bolazo', false], Digit7: ['avalancha', false], Digit8: ['avalancha', true],
+};
+addEventListener('keydown', (e) => {
+  sonidos.iniciar();
+  const t = TECLAS[e.code] || TECLAS[e.code.replace('Numpad', 'Digit')];
+  if (t) regaloDePrueba(t[0], t[1]);
+  else if (e.code === 'KeyR') reiniciarTodo();
+  else if (e.code === 'KeyP') { estado.pausa = !estado.pausa; pintarMenu(); }
+  else if (e.code === 'KeyH') $('#ayuda-teclas').classList.toggle('oculto');
+  else if (e.code === 'Escape' && !$('#ayuda-teclas').classList.contains('oculto')) { $('#ayuda-teclas').classList.add('oculto'); e.stopImmediatePropagation(); }
+});
+
+// ---------------------------------------------------------------------
+//  Menú (Esc). El juego NO se para.
+// ---------------------------------------------------------------------
+const menuAbierto = () => !$('#menu').classList.contains('oculto');
+function abrirMenu() { pintarMenu(); $('#menu').classList.remove('oculto'); apretado = false; }
+function cerrarMenu() { $('#menu').classList.add('oculto'); }
+addEventListener('keydown', (e) => {
+  if (e.code !== 'Escape' || e.repeat || window.__movEditando) return;
+  e.preventDefault();
+  if (menuAbierto()) cerrarMenu(); else abrirMenu();
+}, true);
+$('#m-cerrar').onclick = cerrarMenu;
+$('#menu').addEventListener('pointerdown', (e) => { if (e.target.id === 'menu') cerrarMenu(); });
+$$('.m-pestanas button').forEach((b) => {
+  b.onclick = () => {
+    $$('.m-pestanas button').forEach((x) => x.classList.toggle('activa', x === b));
+    $$('.m-sec').forEach((s) => s.classList.toggle('activa', s.dataset.tab === b.dataset.tab));
+  };
+});
+const NUMEROS = ['vida', 'dano_bola', 'cuenta_atras', 'crecer', 'reinicio_segundos'];
+function pintarMenu() {
+  $('#m-wins').textContent = Number(Y().wins) || 0;
+  for (const k of NUMEROS) $('#m-' + k).textContent = Y()[k] ?? POR_DEFECTO[k];
+  $('#m-pausa').textContent = estado.pausa ? '▶ Seguir' : '⏸ Pausar';
+  $$('#m-calidad button').forEach((b) => b.classList.toggle('activa', b.dataset.cal === (CFG.calidad || 'auto')));
+  const vol = CFG.sonido?.volumen ?? 0.7;
+  $('#m-volumen').value = vol; $('#m-volumen-v').textContent = Math.round(vol * 100) + '%';
+  $('#m-hud').checked = Y().ver_regalos !== false;
+  $('#m-ranking').checked = Y().ver_ranking !== false;
+  $('#m-pruebas').innerHTML = [['villano', 'rojo', '😈 Curan al yeti'], ['heroe', 'azul', '💪 Ayudan al streamer']].map(([bando, cls, titulo]) => `<div class="m-equipo ${cls}"><div class="m-grupo">${titulo}</div>${
+    Object.entries(Y().regalos || {}).filter(([, r]) => ACCIONES[r.accion]?.bando === bando).sort(([, a], [, b]) => (a.valor || 0) - (b.valor || 0))
+      .map(([clave, r]) => `<button class="m-prueba" data-clave="${esc(clave)}"><span class="i">${icono(clave, r)}</span><span>${esc(ACCIONES[r.accion].efecto(Number(r.cantidad) || 1))}</span></button>`).join('')
+  }</div>`).join('');
+  $$('#m-pruebas .m-prueba').forEach((b) => {
+    b.onclick = () => {
+      const r = Y().regalos[b.dataset.clave];
+      sonidos.iniciar();
+      recibirRegalo({ accion: r.accion, cantidad: r.cantidad, repeticiones: 1, usuario: elegir(NOMBRES_PRUEBA), clave: b.dataset.clave, regalo: r.nombre || b.dataset.clave, emoji: r.emoji, valor: Number(r.valor) || 1 });
+    };
+  });
+}
+let guardandoMenu = Promise.resolve();
+function guardarDesdeMenu(cambiosYeti = {}, cambiosRaiz = {}) {
+  guardandoMenu = guardandoMenu.then(async () => {
+    try {
+      const actual = await (await fetch('/api/config', { cache: 'no-store' })).json();
+      await fetch('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...actual, ...cambiosRaiz, yeti: { ...(actual.yeti || {}), ...cambiosYeti } }) });
+    } catch { /* sin servidor: solo en esta sesión */ }
+  });
+}
+$$('#menu [data-wins]').forEach((b) => {
+  b.onclick = () => {
+    Y().wins = Math.max(0, (Number(Y().wins) || 0) + Number(b.dataset.wins));
+    pintarWins(Number(b.dataset.wins) > 0); guardarWins(); pintarMenu();
+  };
+});
+$('#m-wins-cero').onclick = () => { Y().wins = 0; Y().wins_yeti = 0; pintarWins(); guardarWins(); pintarMenu(); };
+const LIMITES = { vida: [10, 1000000], dano_bola: [0.5, 1000], cuenta_atras: [0, 120], crecer: [0, 200], reinicio_segundos: [4, 60] };
+$$('#menu [data-num]').forEach((b) => {
+  b.onclick = () => {
+    const k = b.dataset.num, [min, max] = LIMITES[k];
+    const v = Math.round(Math.min(max, Math.max(min, Number(Y()[k] ?? POR_DEFECTO[k]) + Number(b.dataset.d))) * 10) / 10;
+    Y()[k] = v;
+    pintarMenu();
+    guardarDesdeMenu({ [k]: v });
+  };
+});
+$('#m-nuevo').onclick = () => { if (estado.fase !== 'cargando') nuevoYeti(estado.nivel); };
+$('#m-reset').onclick = () => { reiniciarTodo(); };
+$('#m-pausa').onclick = () => { estado.pausa = !estado.pausa; pintarMenu(); };
+$$('#m-calidad button').forEach((b) => { b.onclick = () => { CFG.calidad = b.dataset.cal; aplicarCalidad(); pintarMenu(); guardarDesdeMenu({}, { calidad: b.dataset.cal }); }; });
+$('#m-volumen').oninput = (e) => {
+  const v = Number(e.target.value);
+  CFG.sonido = { ...(CFG.sonido || {}), volumen: v };
+  sonidos.configurar(CFG);
+  $('#m-volumen-v').textContent = Math.round(v * 100) + '%';
+};
+$('#m-volumen').onchange = () => guardarDesdeMenu({}, { sonido: CFG.sonido });
+$('#m-hud').onchange = (e) => { Y().ver_regalos = e.target.checked; aplicarVisibles(); guardarDesdeMenu({ ver_regalos: e.target.checked }); };
+$('#m-ranking').onchange = (e) => { Y().ver_ranking = e.target.checked; aplicarVisibles(); guardarDesdeMenu({ ver_ranking: e.target.checked }); };
+function aplicarVisibles() {
+  for (const e of ['rojo', 'azul']) {
+    $(`#leyenda-${e}`).classList.toggle('oculto', Y().ver_regalos === false);
+    $(`#rank-${e}`).classList.toggle('oculto', Y().ver_ranking === false);
+  }
+}
+// pantalla de CONTROLES al abrir el juego (como en «Decora el árbol»): se quita al hacer clic para jugar o con Esc
+$('#ayuda-teclas').innerHTML = '<div class="intro-titulo">🎮 CONTROLES</div>🖱️ Haz clic en el juego para moverte<br>' +
+  '<b>W A S D</b> andar · <b>Shift</b> correr · ratón (o <b>Q</b>/<b>E</b>) mirar<br>' +
+  'clic o <b>Espacio</b> tirar bolas de nieve donde apuntas (mantén para ráfaga)<br>' +
+  '<b>REGALOS DE PRUEBA</b>: <b>1</b>/<b>2</b> curar al yeti · <b>3</b> armadura · <b>4</b>/<b>5</b> ayudantes · <b>6</b> bola gigante · <b>7</b>/<b>8</b> avalancha<br>' +
+  '<b>R</b> reiniciar · <b>P</b> pausa · <b>H</b> ver estos controles<br>' +
+  '<div class="intro-salir">Pulsa <b>Esc</b> para salir</div>';
+document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement) $('#ayuda-teclas').classList.add('oculto'); });$('#teclas').innerHTML = [
+  ['WASD / flechas', 'Moverte (Shift corre)'], ['Ratón / Q E', 'Mirar alrededor (clic para atrapar el ratón, Esc para soltarlo)'], ['Clic / Espacio', 'Tirar bolas (mantén para ráfaga)'], ['1 / 2', 'Curar al yeti'], ['3', 'Armadura de hielo'], ['4 / 5', 'Ayudantes tiran bolas'], ['6', 'Bola gigante'], ['7 / 8', 'Avalancha'], ['R', 'Empezar de cero'], ['Esc', 'Menú'], ['H', 'Ocultar esta ayuda'],
+].map(([t, d]) => `<div><b>${t}</b>${d}</div>`).join('');
+addEventListener('pointerdown', () => { sonidos.iniciar(); $('#aviso-sonido').classList.add('oculto'); });
+$('#aviso-sonido').onclick = () => { sonidos.iniciar(); $('#aviso-sonido').classList.add('oculto'); };
+
+
+// =====================================================================
+//  AGONÍA REALISTA: respira con dificultad echando vaho, arrastra la garra
+//  por la nieve, levanta la cabeza, intenta incorporarse y se vuelve a caer.
+//  Cada vez más débil según baja la cuenta atrás.
+// =====================================================================
+const Z_TUMBADO = -Math.PI / 2 * 0.96;
+// fuerza que le queda (1 al caer, 0 al final de la cuenta)
+function fuerzaAgonia(y) {
+  const total = Math.max(1, Number(Y().cuenta_atras) || 30);
+  return y.cuenta ? Math.max(0, Math.min(1, (y.cuenta.n - 1 + (1 - y.cuenta.t)) / total)) : 1;
+}
+function agonizar(y, dt) {
+  const a = (y.agonia ||= { t: 0, resp: 0, sigResp: 0.4, sigIntento: rand(2.5, 4), intento: 0, garra: 0, sigGarra: rand(1.5, 2.5), cabeza: 0 });
+  const k = fuerzaAgonia(y);
+  a.t += dt;
+  // respiración: inspira despacio, suelta el aire de golpe (con vaho); al final, muy lenta
+  a.resp += dt * (0.55 + 0.6 * k);
+  const fase = a.resp % 1, pecho = fase < 0.6 ? suave(0, 0.6, fase) : 1 - suave(0.6, 0.78, fase);
+  y.respira = pecho;
+  y.modelo.scale.set(1, 1 + pecho * 0.03 * (0.4 + k), 1 + pecho * 0.04 * (0.4 + k));
+  a.sigResp -= dt;
+  if (a.sigResp <= 0) {
+    a.sigResp = 1 / (0.55 + 0.6 * k);
+    esperar(0.62 / (0.55 + 0.6 * k), () => {
+      if (y.fase !== 'caido') return;
+      nube(bocaMundo(y), 0.25 + 0.25 * k, 1.4);
+      sonidos.play('jadeo', 0.4 + 0.6 * k);
+    });
+  }
+  // la garra de arriba se arrastra por la nieve
+  a.sigGarra -= dt;
+  if (a.sigGarra <= 0 && k > 0.12 && !a.intento) {
+    a.sigGarra = rand(1.8, 3.2) / (0.5 + k);
+    a.garra = 1;
+    esperar(0.7, () => { if (y.fase === 'caido') soltarTrozos(manoMundo(y, 'I'), Math.round(8 + 14 * k), { vel: 1, tam: 0.02 }); });
+  }
+  a.garra = Math.max(0, a.garra - dt / 1.6);
+  // intenta levantarse apoyándose en el brazo… y se derrumba otra vez
+  a.sigIntento -= dt;
+  if (a.sigIntento <= 0 && !a.intento) {
+    a.sigIntento = rand(4, 6.5) / (0.4 + k);
+    if (k > 0.28) {
+      a.intento = 1e-6;
+      const alto = 0.42 * k + 0.1;
+      sonidos.play('gemido');
+      animar(1.9, (t) => {
+        if (y.fase !== 'caido') return;
+        a.intento = t;
+        const sube = suave(0, 0.62, t) * (1 - suave(0.7, 0.8, t));
+        const tiembla = Math.sin(t * 70) * 0.02 * sube;
+        y.cuerpo.rotation.z = Z_TUMBADO + alto * sube + tiembla;
+      }, () => {
+        a.intento = 0;
+        if (y.fase !== 'caido') return;
+        y.cuerpo.rotation.z = Z_TUMBADO;
+        // ¡se desploma!
+        const c = centroTumbado(y, 0.1);
+        soltarTrozos(c, 50, { vel: 2.2, tam: 0.03 });
+        for (let i = 0; i < 3; i++) nube(c.clone().add(new THREE.Vector3(rand(-0.6, 0.6) * y.escala, 0, rand(-0.3, 0.3))), 0.9, 1.3);
+        const q = cercania(c, 12);
+        if (q > 0.03) { sonidos.play('pisada', q); temblor = Math.max(temblor, 0.07 * q); }
+        animar(0.35, (t) => { if (y.fase === 'caido') y.cuerpo.rotation.z = Z_TUMBADO - Math.sin(Math.PI * t) * 0.04; });
+      });
+    } else if (k > 0.05) { sonidos.play('gemido'); }
+  }
+}
+// pose tumbado (se llama desde poseYeti)
+function poseAgonia(y, T) {
+  const a = y.agonia || { t: 0, garra: 0, intento: 0 }, k = fuerzaAgonia(y), t = a.t;
+  const temb = (f) => Math.sin(t * 31 + f) * 0.015 * (0.3 + k); // escalofríos
+  const pecho = y.respira || 0;
+  const g = a.garra, alcanza = Math.sin(Math.PI * Math.min(1, (1 - g) * 1.25)); // estira y arrastra
+  const empuja = a.intento ? suave(0, 0.62, a.intento) * (1 - suave(0.7, 0.8, a.intento)) : 0;
+  // brazo de arriba: arrastra la garra hacia delante por la nieve
+  T.hombroI = [-0.7 - 1.0 * alcanza * k + temb(1), 0, -0.55 - 0.35 * alcanza * k];
+  T.codoI = [-0.3 - 0.6 * (1 - alcanza) * k + temb(2), 0, 0];
+  // brazo de abajo: empuja contra el suelo cuando intenta levantarse
+  T.hombroD = [-0.5 - 0.7 * empuja, 0, 0.35 + 0.6 * empuja];
+  T.codoD = [-0.4 - 1.0 * empuja, 0, 0];
+  // piernas encogidas que patalean débilmente
+  T.musloD = [-0.55 - 0.2 * empuja, 0, 0]; T.rodillaD = [0.8 + 0.3 * empuja, 0, 0];
+  T.musloI = [-0.35 + Math.sin(t * 1.3) * 0.22 * k + temb(3), 0, -0.1]; T.rodillaI = [0.55 + Math.max(0, Math.sin(t * 1.3 + 1)) * 0.3 * k, 0, 0];
+  // pecho que se hincha al respirar y cabeza que se levanta y se deja caer
+  T.pecho = [0.12 + pecho * 0.1 * (0.4 + k) + temb(4), 0, 0.1 * empuja];
+  const cab = Math.max(empuja, Math.max(0, Math.sin(t * 0.7)) * 0.6 * k);
+  T.cabeza = [0.18 - 0.35 * cab - pecho * 0.08 + temb(5), 0.25 * Math.sin(t * 0.45) * k, 0.5 * cab];
+  T.caderas = [0.08 + temb(6), 0, 0.05 * empuja];
+  T.bajada = 0;
+}
+
+
+// =====================================================================
+//  CASAS DE ALTA CALIDAD: troncos, zócalo de piedra, tejado de pizarra
+//  con nieve gruesa, carámbanos, ventanas con luz cálida, chimenea con humo
+// =====================================================================
+function lienzo(tam, dibujar) {
+  const cv = document.createElement('canvas'); cv.width = cv.height = tam;
+  dibujar(cv.getContext('2d'), tam);
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
+  return t;
+}
+const azar = (s) => { let x = s * 9301 + 49297; return () => ((x = (x * 9301 + 49297) % 233280) / 233280); };
+// troncos horizontales con vetas y nudos
+function texturaTroncos(color, semilla) {
+  return lienzo(512, (g, T) => {
+    const r = azar(semilla), n = 8, alto = T / n, c = new THREE.Color(color);
+    const hex = (k) => `rgb(${Math.min(255, c.r * 255 * k) | 0},${Math.min(255, c.g * 255 * k) | 0},${Math.min(255, c.b * 255 * k) | 0})`;
+    for (let i = 0; i < n; i++) {
+      const y = i * alto, tono = 0.85 + r() * 0.3;
+      const gr = g.createLinearGradient(0, y, 0, y + alto);
+      gr.addColorStop(0, hex(0.35 * tono)); gr.addColorStop(0.18, hex(0.85 * tono)); gr.addColorStop(0.45, hex(1.08 * tono));
+      gr.addColorStop(0.8, hex(0.75 * tono)); gr.addColorStop(1, hex(0.3 * tono));
+      g.fillStyle = gr; g.fillRect(0, y, T, alto);
+      // vetas
+      for (let k = 0; k < 26; k++) {
+        g.strokeStyle = `rgba(30,15,5,${0.08 + r() * 0.14})`; g.lineWidth = 0.6 + r() * 1.2;
+        const yy = y + alto * (0.15 + r() * 0.7), x0 = r() * T, largo = 60 + r() * 260;
+        g.beginPath(); g.moveTo(x0, yy);
+        g.bezierCurveTo(x0 + largo * 0.3, yy + (r() - 0.5) * 4, x0 + largo * 0.6, yy + (r() - 0.5) * 4, x0 + largo, yy + (r() - 0.5) * 3);
+        g.stroke();
+      }
+      // nudos
+      for (let k = 0; k < 2; k++) if (r() < 0.6) {
+        const x = r() * T, yy = y + alto * (0.3 + r() * 0.4);
+        const rg = g.createRadialGradient(x, yy, 0, x, yy, 7);
+        rg.addColorStop(0, 'rgba(25,12,4,0.9)'); rg.addColorStop(1, 'rgba(25,12,4,0)');
+        g.fillStyle = rg; g.beginPath(); g.ellipse(x, yy, 9, 5, 0, 0, Math.PI * 2); g.fill();
+      }
+      // junta entre troncos (sombra + un poco de nieve)
+      g.fillStyle = 'rgba(10,5,2,0.85)'; g.fillRect(0, y + alto - 3, T, 3);
+      g.fillStyle = 'rgba(235,242,255,0.55)'; for (let x = 0; x < T; x += 4) if (r() < 0.35) g.fillRect(x, y + 1, 3 + r() * 6, 1.5);
+    }
+  });
+}
+// piedras irregulares con mortero
+function texturaPiedra(semilla) {
+  return lienzo(512, (g, T) => {
+    const r = azar(semilla);
+    g.fillStyle = '#4a4a4e'; g.fillRect(0, 0, T, T);
+    const filas = 9, h = T / filas;
+    for (let f = 0; f < filas; f++) {
+      let x = (f % 2) * -30;
+      while (x < T) {
+        const w = 40 + r() * 50, y = f * h, v = 80 + r() * 60, cal = r() * 18;
+        const gr = g.createLinearGradient(0, y, 0, y + h);
+        gr.addColorStop(0, `rgb(${v + 40 + cal},${v + 38 + cal},${v + 42})`); gr.addColorStop(1, `rgb(${v - 30},${v - 30},${v - 24})`);
+        g.fillStyle = gr;
+        g.beginPath(); g.roundRect(x + 3, y + 3, w - 6, h - 6, 10 + r() * 8); g.fill();
+        g.fillStyle = 'rgba(0,0,0,0.12)';
+        for (let k = 0; k < 18; k++) g.fillRect(x + 4 + r() * (w - 10), y + 4 + r() * (h - 10), 2, 2);
+        x += w;
+      }
+    }
+    g.fillStyle = 'rgba(240,245,255,0.5)'; for (let f = 0; f < filas; f++) for (let x = 0; x < T; x += 6) if (r() < 0.3) g.fillRect(x, f * h + 1, 5, 2);
+  });
+}
+// tejas de pizarra
+function texturaTejas(semilla) {
+  return lienzo(512, (g, T) => {
+    const r = azar(semilla), filas = 10, h = T / filas;
+    g.fillStyle = '#1c1f27'; g.fillRect(0, 0, T, T);
+    for (let f = 0; f < filas; f++) {
+      let x = (f % 2) * -20;
+      while (x < T) {
+        const w = 36 + r() * 10, v = 50 + r() * 30;
+        const gr = g.createLinearGradient(0, f * h, 0, f * h + h);
+        gr.addColorStop(0, `rgb(${v * 0.7},${v * 0.75},${v * 0.9})`); gr.addColorStop(1, `rgb(${v},${v * 1.05},${v * 1.2})`);
+        g.fillStyle = gr; g.fillRect(x + 1, f * h + 1, w - 2, h - 1);
+        x += w;
+      }
+      g.fillStyle = 'rgba(0,0,0,0.7)'; g.fillRect(0, f * h + h - 2, T, 2);
+    }
+  });
+}
+function texturaPuerta() {
+  return lienzo(256, (g, T) => {
+    const r = azar(7);
+    for (let i = 0; i < 5; i++) {
+      const v = 70 + r() * 20;
+      const gr = g.createLinearGradient(i * T / 5, 0, (i + 1) * T / 5, 0);
+      gr.addColorStop(0, `rgb(${v * 0.5},${v * 0.3},${v * 0.15})`); gr.addColorStop(0.5, `rgb(${v},${v * 0.6},${v * 0.32})`); gr.addColorStop(1, `rgb(${v * 0.5},${v * 0.3},${v * 0.15})`);
+      g.fillStyle = gr; g.fillRect(i * T / 5, 0, T / 5, T);
+    }
+    g.fillStyle = '#1b1b1f'; g.fillRect(0, T * 0.18, T, 14); g.fillRect(0, T * 0.75, T, 14);
+    g.fillStyle = '#c9a24a'; g.beginPath(); g.arc(T * 0.8, T * 0.5, 9, 0, Math.PI * 2); g.fill();
+  });
+}
+// ventana: luz cálida con cruz de madera y cortinas
+function texturaVentana() {
+  return lienzo(128, (g, T) => {
+    const rg = g.createRadialGradient(T / 2, T * 0.55, 4, T / 2, T / 2, T * 0.7);
+    rg.addColorStop(0, '#fff1c4'); rg.addColorStop(0.5, '#ffb347'); rg.addColorStop(1, '#a8501a');
+    g.fillStyle = rg; g.fillRect(0, 0, T, T);
+    g.fillStyle = 'rgba(120,20,20,0.85)';
+    g.beginPath(); g.moveTo(0, 0); g.lineTo(T * 0.3, 0); g.quadraticCurveTo(T * 0.12, T * 0.5, T * 0.18, T); g.lineTo(0, T); g.fill();
+    g.beginPath(); g.moveTo(T, 0); g.lineTo(T * 0.7, 0); g.quadraticCurveTo(T * 0.88, T * 0.5, T * 0.82, T); g.lineTo(T, T); g.fill();
+    g.fillStyle = '#20120a'; g.fillRect(T / 2 - 4, 0, 8, T); g.fillRect(0, T / 2 - 4, T, 8);
+    g.strokeStyle = '#20120a'; g.lineWidth = 10; g.strokeRect(0, 0, T, T);
+  });
+}
+let MATS_CASA = null;
+function matsCasa() {
+  if (MATS_CASA) return MATS_CASA;
+  const madera = [[0x9a6a3e, 1], [0x5e3d25, 2], [0x8c3a2a, 3]].map(([c, s]) => {
+    const t = texturaTroncos(c, s);
+    return new THREE.MeshStandardMaterial({ map: t, bumpMap: t, bumpScale: 2.5, roughness: 0.88 });
+  });
+  const tp = texturaPiedra(4), tt = texturaTejas(5), tv = texturaVentana();
+  MATS_CASA = {
+    madera,
+    piedra: new THREE.MeshStandardMaterial({ map: tp, bumpMap: tp, bumpScale: 4, roughness: 0.95 }),
+    tejas: new THREE.MeshStandardMaterial({ map: tt, bumpMap: tt, bumpScale: 2, roughness: 0.7 }),
+    marco: new THREE.MeshStandardMaterial({ color: 0x2c1a10, roughness: 0.85 }),
+    puerta: new THREE.MeshStandardMaterial({ map: texturaPuerta(), roughness: 0.8 }),
+    nieve: nieveBrillante(new THREE.MeshStandardMaterial({ color: 0xf2f6ff, roughness: 0.72 })),
+    hielo: new THREE.MeshStandardMaterial({ color: 0xcfe9ff, roughness: 0.06, metalness: 0.1, transparent: true, opacity: 0.82, envMapIntensity: 2.5 }),
+    vidrio: new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xffffff, emissiveMap: tv, emissiveIntensity: 2.3, roughness: 0.15 }),
+  };
+  return MATS_CASA;
+}
+// caja con coordenadas de textura en unidades del mundo (la textura no se estira)
+function cajaU(w, h, d, k = 4) {
+  const g = new THREE.BoxGeometry(w, h, d);
+  const p = g.attributes.position, n = g.attributes.normal, uv = g.attributes.uv;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    if (Math.abs(n.getX(i)) > 0.5) uv.setXY(i, z * k, y * k);
+    else if (Math.abs(n.getY(i)) > 0.5) uv.setXY(i, x * k, z * k);
+    else uv.setXY(i, x * k, y * k);
+  }
+  return g;
+}
+function crearCasa(i, W, H, D) {
+  const M = matsCasa(), r = azar(i * 13 + 5);
+  const partes = new Map(); // material -> geometrías
+  const poner = (mat, geo, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => {
+    geo.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(1, 1, 1)));
+    if (!partes.has(mat)) partes.set(mat, []);
+    partes.get(mat).push(geo.index ? geo.toNonIndexed() : geo);
+  };
+  const madera = M.madera[i % 3];
+  const base = 0.07, RH = W * 0.42, over = 0.065, alero = base + H - over * RH / (W / 2);
+  // zócalo de piedra y paredes de troncos
+  poner(M.piedra, cajaU(W + 0.03, base, D + 0.03, 6), 0, base / 2, 0);
+  poner(madera, cajaU(W, H, D, 4), 0, base + H / 2, 0);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) poner(M.marco, cajaU(0.034, H + 0.01, 0.034), sx * W / 2, base + H / 2, sz * D / 2);
+  // frontones triangulares
+  const tri = new THREE.Shape([new THREE.Vector2(-W / 2, 0), new THREE.Vector2(W / 2, 0), new THREE.Vector2(0, RH)]);
+  for (const s of [1, -1]) {
+    const g = new THREE.ShapeGeometry(tri);
+    const uv = g.attributes.uv; for (let k = 0; k < uv.count; k++) uv.setXY(k, uv.getX(k) * 4, uv.getY(k) * 4);
+    poner(madera, g, 0, base + H, s * D / 2, 0, s > 0 ? 0 : Math.PI, 0);
+  }
+  // tejado a dos aguas con nieve gruesa por encima
+  const ang = Math.atan2(RH, W / 2), L = Math.hypot(W / 2 + over, RH + over * RH / (W / 2)), largo = D + over * 2;
+  for (const s of [-1, 1]) {
+    const nx = -s * Math.sin(ang), ny = Math.cos(ang); // normal del faldón
+    const cx = s * (W / 2 + over) / 2, cy = (base + H + RH + alero) / 2;
+    poner(M.tejas, cajaU(L, 0.026, largo, 5), cx + nx * 0.013 * -s * s, cy + ny * 0.013, 0, 0, 0, -s * ang);
+    const grosor = 0.035 + r() * 0.015;
+    poner(M.nieve, new RoundedBoxGeometry(L + 0.012, grosor, largo + 0.012, 2, grosor * 0.45), cx + nx * (0.026 + grosor / 2 - 0.004) * -s * s, cy + ny * (0.026 + grosor / 2 - 0.004), 0, 0, 0, -s * ang);
+    // carámbanos colgando del alero
+    const ex = s * (W / 2 + over - 0.012), ey = alero - 0.006;
+    for (let z = -largo / 2 + 0.02; z < largo / 2 - 0.01; z += 0.022 + r() * 0.02) {
+      if (r() < 0.25) continue;
+      const lc = 0.015 + Math.pow(r(), 2) * 0.08, rc = 0.004 + r() * 0.005;
+      poner(M.hielo, new THREE.ConeGeometry(rc, lc, 5, 1), ex, ey - lc / 2, z, Math.PI, 0, 0);
+    }
+  }
+  poner(M.nieve, new THREE.CylinderGeometry(0.03, 0.03, largo + 0.02, 10, 1), 0, base + H + RH + 0.035, 0, Math.PI / 2, 0, 0);
+  // chimenea de piedra con nieve encima
+  const lado = i % 2 ? 1 : -1, chx = lado * W * 0.22, chz = -D * 0.18;
+  const techo = base + H + RH * (1 - Math.abs(chx) / (W / 2)), chArriba = base + H + RH + 0.12;
+  poner(M.piedra, cajaU(0.1, chArriba - techo + 0.05, 0.1, 6), chx, (chArriba + techo - 0.05) / 2, chz);
+  poner(M.piedra, cajaU(0.12, 0.025, 0.12, 6), chx, chArriba, chz);
+  poner(M.nieve, new RoundedBoxGeometry(0.125, 0.028, 0.125, 2, 0.012), chx, chArriba + 0.024, chz);
+  // ventanas (con marco y nieve en el alféizar) y puerta con farolillo
+  const ventana = (x, y, z, ry) => {
+    const o = new THREE.Vector3(x, y, z), rot = new THREE.Euler(0, ry, 0);
+    const aux = (mat, geo, dx, dy, dz) => { const v = new THREE.Vector3(dx, dy, dz).applyEuler(rot).add(o); poner(mat, geo, v.x, v.y, v.z, 0, ry, 0); };
+    aux(M.marco, cajaU(0.135, 0.12, 0.02), 0, 0, 0.004);
+    aux(M.vidrio, new THREE.PlaneGeometry(0.105, 0.092), 0, 0, 0.0151);
+    aux(M.nieve, new RoundedBoxGeometry(0.16, 0.02, 0.04, 2, 0.008), 0, -0.068, 0.018);
+  };
+  const yv = base + H * 0.56;
+  ventana(-W * 0.29, yv, D / 2, 0); ventana(W * 0.29, yv, D / 2, 0);
+  ventana(W / 2, yv, 0, Math.PI / 2); ventana(-W / 2, yv, 0, -Math.PI / 2);
+  if (D > 0.5) ventana(0, yv, -D / 2, Math.PI);
+  poner(M.marco, cajaU(0.145, 0.225, 0.014), 0, base + 0.112, D / 2 + 0.003);
+  poner(M.puerta, new THREE.PlaneGeometry(0.12, 0.2), 0, base + 0.1, D / 2 + 0.011);
+  poner(M.vidrio, new THREE.SphereGeometry(0.012, 10, 8), 0.095, base + 0.24, D / 2 + 0.02);
+  poner(M.piedra, cajaU(0.18, 0.03, 0.06, 6), 0, 0.015, D / 2 + 0.045);
+  // montones de nieve contra las paredes
+  for (let k = 0; k < 6; k++) {
+    const a = r() * Math.PI * 2, rx = 0.1 + r() * 0.12;
+    const g = new THREE.SphereGeometry(1, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+    g.scale(rx, 0.035 + r() * 0.04, 0.07 + r() * 0.05);
+    const px = Math.max(-1, Math.min(1, Math.sin(a) * 1.4)) * (W / 2 + 0.02), pz = Math.max(-1, Math.min(1, Math.cos(a) * 1.4)) * (D / 2 + 0.02);
+    if (Math.abs(px) < 0.12 && pz > 0) continue; // delante de la puerta no
+    poner(M.nieve, g, px, 0, pz, 0, Math.abs(Math.sin(a)) > Math.abs(Math.cos(a)) ? Math.PI / 2 : 0, 0);
+  }
+  const grupo = new THREE.Group();
+  for (const [mat, geos] of partes) {
+    const m = new THREE.Mesh(mergeGeometries(geos), mat);
+    m.castShadow = mat !== M.hielo && mat !== M.vidrio; m.receiveShadow = true;
+    grupo.add(m);
+  }
+  return { g: grupo, chimenea: new THREE.Vector3(chx, chArriba + 0.04, chz), madera, alto: base + H + RH };
+}
+
+// ---------- humo de las chimeneas ----------
+const HUMO_POR = 14;
+let humo = null;
+function crearHumo(n) {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+  geo.setAttribute('aTam', new THREE.BufferAttribute(new Float32Array(n), 1));
+  geo.setAttribute('aAlfa', new THREE.BufferAttribute(new Float32Array(n), 1));
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false,
+    uniforms: { uEscala: { value: 500 } },
+    vertexShader: `attribute float aTam; attribute float aAlfa; uniform float uEscala; varying float vA; varying float vS;
+      void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv; gl_PointSize = aTam * uEscala / -mv.z; vA = aAlfa; vS = fract(position.x * 13.7 + position.z * 7.1); }`,
+    fragmentShader: `varying float vA; varying float vS;
+      void main(){ vec2 p = gl_PointCoord - 0.5; float d = length(p);
+        float n = 0.75 + 0.25 * sin(p.x * 14.0 + vS * 30.0) * sin(p.y * 11.0 - vS * 20.0);
+        float a = smoothstep(0.5, 0.05, d) * vA * n;
+        gl_FragColor = vec4(vec3(0.5, 0.54, 0.64) * (0.8 + 0.3 * (0.5 - p.y)), a * 0.55); }`,
+  });
+  const pts = new THREE.Points(geo, mat);
+  pts.frustumCulled = false;
+  scene.add(pts);
+  return { pts, edad: new Float32Array(n).map(() => Math.random() * 4), vida: 4 };
+}
+function moverHumo(dt) {
+  if (!humo) return;
+  const casas = destruibles.filter((d) => d.tipo === 'casa');
+  const pos = humo.pts.geometry.attributes.position, tam = humo.pts.geometry.attributes.aTam, al = humo.pts.geometry.attributes.aAlfa;
+  humo.pts.material.uniforms.uEscala.value = renderer.domElement.height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
+  for (let i = 0; i < pos.count; i++) {
+    const d = casas[Math.floor(i / HUMO_POR)];
+    humo.edad[i] += dt;
+    if (humo.edad[i] > humo.vida) humo.edad[i] -= humo.vida;
+    const e = humo.edad[i], k = e / humo.vida;
+    if (!d || !d.vivo) { al.setX(i, 0); continue; }
+    const c = d.chimeneaMundo, s = i * 1.7;
+    pos.setXYZ(i, c.x + e * 0.09 + Math.sin(e * 1.3 + s) * 0.04 * k, c.y + e * 0.2 - e * e * 0.008, c.z + e * 0.03 + Math.cos(e * 1.1 + s) * 0.04 * k);
+    tam.setX(i, 0.05 + k * 0.32);
+    al.setX(i, Math.min(1, e * 3) * (1 - k) * (1 - k));
+  }
+  pos.needsUpdate = tam.needsUpdate = al.needsUpdate = true;
+}
+
+
+// =====================================================================
+//  EL PUEBLO (casas y árboles que el yeti destroza)
+//  Escala: 1 unidad ≈ 10 m. El streamer mide ~0,18 y el yeti ~2,1 (¡20 m!)
+// =====================================================================
+const INICIO_JUGADOR = new THREE.Vector3(0, 0, 6);
+const SALIDA_YETI = new THREE.Vector3(0, 0, -4.5);
+// pasillo despejado entre el streamer y el yeti al empezar
+const enPasillo = (x, z) => Math.abs(x) < 1.6 && z > SALIDA_YETI.z - 1 && z < INICIO_JUGADOR.z + 1;
+const destruibles = []; // { tipo: 'casa'|'arbol', g, pos, radio, vivo, orig: {p, r} }
+const escombros = [];   // trozos sueltos con física
+const COLORES_PARED = [0x6b4630, 0x8a3b2c, 0xd9c7a8, 0x5a6b7d, 0x7a5a3a, 0xa8502f];
+let matsPueblo = null;
+// la sombra del sol sigue al streamer (el mapa es grande)
+Object.assign(sol.shadow.camera, { left: -11, right: 11, top: 11, bottom: -11, near: 0.5, far: 40 });
+sol.shadow.camera.updateProjectionMatrix();
+scene.add(sol.target);
+let pinosCerca = null; // { variantes, capas: [[InstancedMesh x3] por variante] }
+function construirPueblo() {
+  const matTejado = nieveBrillante(new THREE.MeshStandardMaterial({ color: 0xeef3fb, roughness: 0.75 }));
+  const matRamas = new THREE.MeshStandardMaterial({ map: texturaRama(), vertexColors: true, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.9 });
+  const matNieveRama = new THREE.MeshStandardMaterial({ color: 0xeef3fb, roughness: 0.8 });
+  const matTronco = new THREE.MeshStandardMaterial({ color: 0x3a2618, roughness: 1 });
+  matsPueblo = { matTejado, matRamas, matNieveRama, matTronco };
+  // cabañas de leñador en los claros (una o dos por claro), mirando al centro del claro
+  const casas = [];
+  claros().slice(2).forEach((k, n) => {
+    const cuantas = k.r > 1.9 ? 2 : 1;
+    for (let j = 0; j < cuantas; j++) {
+      const a = hash3(n, j, 71) * Math.PI * 2 + j * Math.PI;
+      const x = k.x + Math.sin(a) * (k.r - 0.75), z = k.z + Math.cos(a) * (k.r - 0.75);
+      casas.push([x, z, n * 3 + j + 1, Math.atan2(k.x - x, k.z - z)]);
+    }
+  });
+  for (const [x, z, i, giro] of casas) {
+    const w = 0.5 + hash3(i, 1, 5) * 0.25, h = 0.28 + hash3(i, 2, 5) * 0.1, fondo = w * (0.75 + hash3(i, 3, 5) * 0.2);
+    const casa = crearCasa(i, w, h, fondo), g = casa.g;
+    g.add(montonLena(w, fondo, i), resplandor(fondo));
+    g.position.set(x, alturaSuelo(x, z) - 0.02, z);
+    g.rotation.y = giro;
+    scene.add(g);
+    g.updateMatrixWorld(true);
+    destruibles.push({ tipo: 'casa', g, pos: g.position.clone(), radio: w * 0.62, vivo: true, w, h: casa.alto, pared: casa.madera, chimeneaMundo: g.localToWorld(casa.chimenea.clone()), orig: { p: g.position.clone(), r: g.rotation.clone() } });
+  }
+  humo = crearHumo(casas.length * HUMO_POR);
+  // pinos cercanos: muchos, con la geometría buena; se dibujan en grupo y solo se sacan sueltos cuando el yeti los toca
+  const sitios = sitiosPinos(1.5, 10.5, 1.15, 21);
+  const variantes = [geoPino(4), geoPino(5), geoPino(6)];
+  const porVar = [[], [], []];
+  sitios.forEach((s, k) => porVar[k % 3].push(s));
+  const capas = porVar.map((lista, v) => [[variantes[v].ramas, matRamas], [variantes[v].nieve, matNieveRama], [variantes[v].tronco, matTronco]].map(([geo, mat]) => {
+    const im = new THREE.InstancedMesh(geo, mat, Math.max(1, lista.length));
+    im.castShadow = true; im.receiveShadow = true;
+    scene.add(im);
+    return im;
+  }));
+  pinosCerca = { variantes, capas };
+  porVar.forEach((lista, v) => lista.forEach((s, idx) => {
+    const d = { tipo: 'arbol', g: null, v, idx, pos: new THREE.Vector3(s.x, alturaSuelo(s.x, s.z) - 0.03, s.z), giro: s.giro, alto: s.h, radio: 0.1 * s.h, vivo: true };
+    d.orig = { p: d.pos.clone(), r: new THREE.Euler(0, s.giro, 0) };
+    ponerInstancia(d, true);
+    destruibles.push(d);
+  }));
+  for (const c of pinosCerca.capas.flat()) c.instanceMatrix.needsUpdate = true;
+  pintarCasas();
+}
+const _m4 = new THREE.Matrix4(), _qArbol = new THREE.Quaternion(), _s3 = new THREE.Vector3();
+function ponerInstancia(d, visible) {
+  _qArbol.setFromAxisAngle(new THREE.Vector3(0, 1, 0), d.giro);
+  _m4.compose(d.pos, _qArbol, visible ? _s3.set(d.alto * 0.95, d.alto, d.alto * 0.95) : _s3.set(0, 0, 0));
+  for (const im of pinosCerca.capas[d.v]) { im.setMatrixAt(d.idx, _m4); im.instanceMatrix.needsUpdate = true; }
+}
+// el árbol que el yeti toca se convierte en uno suelto (para poder tumbarlo o lanzarlo)
+function sacarArbol(d) {
+  if (d.g) return d.g;
+  const g = new THREE.Group(), v = pinosCerca.variantes[d.v];
+  for (const [geo, mat] of [[v.ramas, matsPueblo.matRamas], [v.nieve, matsPueblo.matNieveRama], [v.tronco, matsPueblo.matTronco]]) {
+    const mm = new THREE.Mesh(geo, mat); mm.castShadow = true; mm.receiveShadow = true; g.add(mm);
+  }
+  g.scale.set(d.alto * 0.95, d.alto, d.alto * 0.95);
+  g.position.copy(d.pos); g.rotation.set(0, d.giro, 0);
+  scene.add(g);
+  ponerInstancia(d, false);
+  return (d.g = g);
+}
+// leña apilada junto a la cabaña
+function montonLena(w, fondo, i) {
+  const M = matsCasa(), r = azar(i * 7 + 3), geos = [], cortes = [];
+  for (let fila = 0; fila < 3; fila++) for (let k = 0; k < 5 - fila; k++) {
+    const g = new THREE.CylinderGeometry(0.018, 0.018, 0.14, 8); g.rotateX(Math.PI / 2);
+    g.translate(-0.07 + k * 0.036 + fila * 0.018, 0.018 + fila * 0.031, (r() - 0.5) * 0.02);
+    geos.push(g.toNonIndexed());
+  }
+  const grupo = new THREE.Group();
+  const lena = new THREE.Mesh(mergeGeometries(geos), M.madera[1]); lena.castShadow = lena.receiveShadow = true;
+  const nieve = new THREE.Mesh(new RoundedBoxGeometry(0.19, 0.02, 0.15, 2, 0.008), M.nieve); nieve.position.y = 0.1;
+  const tocon = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.04, 0.05, 10), M.madera[0]); tocon.position.set(0.18, 0.025, 0.05); tocon.castShadow = true;
+  grupo.add(lena, nieve, tocon);
+  grupo.position.set(w / 2 + 0.12, 0, -fondo * 0.2);
+  return grupo;
+}
+// luz cálida de las ventanas sobre la nieve (de noche es lo que más ilumina)
+let texResplandor = null;
+function resplandor(fondo) {
+  texResplandor ||= (() => { const cv = document.createElement('canvas'); cv.width = cv.height = 128; const c = cv.getContext('2d'); const g = c.createRadialGradient(64, 64, 0, 64, 64, 64); g.addColorStop(0, 'rgba(255,170,80,0.55)'); g.addColorStop(0.5, 'rgba(255,130,50,0.18)'); g.addColorStop(1, 'rgba(255,120,40,0)'); c.fillStyle = g; c.fillRect(0, 0, 128, 128); const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t; })();
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.8), new THREE.MeshBasicMaterial({ map: texResplandor, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: true }));
+  m.rotation.x = -Math.PI / 2; m.position.set(0, 0.03, fondo / 2 + 0.3);
+  return m;
+}
+function pintarCasas() {
+  const vivas = destruibles.filter((d) => d.tipo === 'casa' && d.vivo).length;
+  const total = destruibles.filter((d) => d.tipo === 'casa').length;
+  const el = $('#casas'); if (!el) return;
+  el.innerHTML = `<small>CASAS</small><b>${vivas}</b><i>/${total}</i>`;
+  el.classList.toggle('poca', vivas <= total * 0.3);
+  if (vivas === 0 && total > 0) comprobarVictoriaYeti();
+}
+function reconstruirPueblo() {
+  for (const e of escombros) scene.remove(e.m);
+  escombros.length = 0;
+  for (const c of caidos) scene.remove(c.g);
+  caidos.length = 0;
+  for (const d of destruibles) {
+    d.vivo = true;
+    if (d.g && d.g.parent !== scene) scene.attach(d.g);
+    if (d.tipo === 'arbol') {
+      if (d.g) { scene.remove(d.g); d.g = null; }
+      ponerInstancia(d, true);
+      continue;
+    }
+    if (d.ruina) { scene.remove(d.ruina); d.ruina = null; }
+    d.g.visible = true;
+    d.g.position.copy(d.orig.p); d.g.rotation.copy(d.orig.r);
+  }
+  pintarCasas();
+}
+// 0..1 según lo cerca que está algo del streamer (para el temblor y el volumen)
+function cercania(p, lejos = 10) { return Math.max(0, 1 - camera.position.distanceTo(p) / lejos); }
+// centro del yeti tumbado (o de pie), a cierta altura
+function centroTumbado(y, alto = 0.5) {
+  y.raiz.updateMatrixWorld(true);
+  return y.fase === 'vivo' ? y.raiz.position.clone().add(new THREE.Vector3(0, alto * y.escala * 2, 0)) : y.raiz.localToWorld(new THREE.Vector3(0.1, 0, 0)).setY(y.raiz.position.y + alto);
+}
+
+// ---------- destrozos ----------
+const geoCaja = new THREE.BoxGeometry(1, 1, 1);
+function romperCasa(d, fuerza = 1) {
+  if (!d.vivo) return;
+  d.vivo = false;
+  d.g.visible = false;
+  const c = d.pos;
+  // trozos de pared y de tejado nevado saliendo por los aires
+  for (let i = 0; i < 14; i++) {
+    const tejado = i >= 9;
+    const m = new THREE.Mesh(geoCaja, tejado ? matsPueblo.matTejado : d.pared);
+    const t = d.w * rand(0.16, 0.34);
+    m.scale.set(t, t * rand(0.4, 1), t * rand(0.5, 1));
+    m.position.set(c.x + rand(-0.5, 0.5) * d.w, c.y + (tejado ? d.h * 1.1 : rand(0.1, 0.9) * d.h), c.z + rand(-0.5, 0.5) * d.w);
+    m.castShadow = true;
+    scene.add(m);
+    const dir = m.position.clone().sub(c).setY(0).normalize();
+    escombros.push({ m, v: dir.multiplyScalar(rand(0.12, 0.55) * fuerza).setY(rand(0.6, 1.5) * fuerza), w: new THREE.Vector3(rand(-6, 6), rand(-6, 6), rand(-6, 6)), r: t * 0.4 });
+  }
+  // en su sitio queda la ruina: los cimientos de piedra, tablas rotas y nieve (hasta que se reconstruye el bosque)
+  d.ruina = crearRuina(d);
+  scene.add(d.ruina);
+  soltarTrozos(c.clone().setY(c.y + d.h * 0.5), 70, { vel: 2, tam: 0.03 });
+  for (let i = 0; i < 4; i++) esperar(i * 0.06, () => nube(c.clone().add(new THREE.Vector3(rand(-0.3, 0.3), rand(0.1, 0.4), rand(-0.3, 0.3))), rand(0.8, 1.3), 1.5));
+  const k = cercania(c, 12);
+  if (k > 0.05) { sonidos.play('derrumbe'); temblor = Math.max(temblor, 0.06 * k); }
+  etiqueta('💥', 'rojo grande', c.clone().setY(c.y + d.h * 1.6), 1);
+  pintarCasas();
+}
+// lo que queda de una cabaña aplastada
+function crearRuina(d) {
+  const g = new THREE.Group(), M = matsCasa(), r = azar(Math.round(d.pos.x * 97 + d.pos.z * 31));
+  const base = new THREE.Mesh(new RoundedBoxGeometry(d.w * 1.02, 0.05, d.w * 0.82, 2, 0.012), M.piedra);
+  base.position.y = 0.025; base.castShadow = base.receiveShadow = true; g.add(base);
+  for (let i = 0; i < 9; i++) {
+    const tabla = new THREE.Mesh(geoCaja, i < 6 ? d.pared : matsPueblo.matTejado);
+    const largo = d.w * (0.35 + r() * 0.5);
+    tabla.scale.set(largo, 0.025 + r() * 0.02, 0.05 + r() * 0.05);
+    tabla.position.set((r() - 0.5) * d.w * 0.8, 0.06 + r() * 0.06, (r() - 0.5) * d.w * 0.6);
+    tabla.rotation.set((r() - 0.5) * 0.7, r() * 3.14, (r() - 0.5) * 0.8);
+    tabla.castShadow = tabla.receiveShadow = true;
+    g.add(tabla);
+  }
+  // un trozo de pared que sigue en pie
+  const pared = new THREE.Mesh(geoCaja, d.pared);
+  pared.scale.set(d.w * 0.45, d.h * 0.45, 0.045);
+  pared.position.set(-d.w * 0.25, d.h * 0.22, -d.w * 0.35); pared.rotation.z = 0.12;
+  pared.castShadow = pared.receiveShadow = true; g.add(pared);
+  const nieve = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), matsPueblo.matTejado);
+  nieve.scale.set(d.w * 0.55, 0.07, d.w * 0.42); nieve.position.y = 0.02; nieve.receiveShadow = true; g.add(nieve);
+  g.position.copy(d.pos); g.rotation.copy(d.orig.r);
+  return g;
+}
+// árboles caídos: se quedan muchos, pero no todos (los más viejos se hunden en la nieve)
+const MAX_CAIDOS = 22;
+const caidos = [];
+function anotarCaido(g) {
+  if (!g || caidos.some((c) => c.g === g)) return;
+  caidos.push({ g });
+  while (caidos.length > MAX_CAIDOS) {
+    const viejo = caidos.shift().g, y0 = viejo.position.y;
+    animar(4, (k) => { viejo.position.y = y0 - k * 0.5; }, () => scene.remove(viejo));
+  }
+}
+function tumbarArbol(d) {
+  if (!d.vivo) return;
+  d.vivo = false;
+  sacarArbol(d);
+  const dir = rand(0, Math.PI * 2), r0 = d.g.rotation.clone();
+  sonidos.play('caePieza');
+  anotarCaido(d.g);
+  animar(0.7, (k) => { d.g.rotation.set(r0.x, dir, ease.inQuad(k) * Math.PI / 2 * 0.95, 'YXZ'); }, () => {
+    soltarTrozos(d.pos.clone().add(new THREE.Vector3(Math.cos(dir) * 0.5, 0.1, -Math.sin(dir) * 0.5)), 30, { vel: 1.5, tam: 0.025 });
+  });
+}
+// todo lo que pilla debajo (pisotón o al caer el yeti)
+function aplastarAlrededor(p, radio) {
+  for (const d of destruibles) {
+    if (!d.vivo || Math.hypot(d.pos.x - p.x, d.pos.z - p.z) > radio + d.radio) continue;
+    if (d.tipo === 'casa') romperCasa(d, 0.8); else tumbarArbol(d);
+  }
+}
+function moverEscombros(dt) {
+  // los trozos sueltos de casa se quedan un buen rato y luego se hunden despacio en la nieve
+  for (let i = escombros.length - 1; i >= 0; i--) {
+    const e = escombros[i];
+    if (!e.quieto || e.esArbol) continue;
+    e.t = (e.t || 0) + dt;
+    if (e.t > 40) e.m.position.y -= dt * 0.02;
+    if (e.t > 48) { scene.remove(e.m); escombros.splice(i, 1); }
+  }
+  for (const e of escombros) {
+    if (e.quieto) continue;
+    e.v.y -= 5.5 * dt;
+    e.m.position.addScaledVector(e.v, dt);
+    e.m.rotation.x += e.w.x * dt; e.m.rotation.y += e.w.y * dt; e.m.rotation.z += e.w.z * dt;
+    const suelo = alturaSuelo(e.m.position.x, e.m.position.z) + e.r;
+    if (e.m.position.y < suelo) {
+      e.m.position.y = suelo;
+      if (e.esArbol) {
+        // el árbol lanzado se queda tumbado
+        e.quieto = true;
+        anotarCaido(e.m);
+        e.m.rotation.set(Math.PI / 2 * (Math.random() < 0.5 ? 1 : -1), rand(0, 6.28), 0, 'YXZ');
+        soltarTrozos(e.m.position.clone(), 45, { vel: 2, tam: 0.03 });
+        nube(e.m.position.clone(), 1, 1.2);
+        const k = cercania(e.m.position, 10);
+        if (k > 0.05) { sonidos.play('impacto', 1); temblor = Math.max(temblor, 0.05 * k); }
+        aplastarAlrededor(e.m.position, 0.3);
+        continue;
+      }
+      if (Math.abs(e.v.y) < 0.6) { e.quieto = true; continue; }
+      e.v.y *= -0.3; e.v.x *= 0.5; e.v.z *= 0.5; e.w.multiplyScalar(0.5);
+    }
+  }
+}
+
+// =====================================================================
+//  EL YETI SE MUEVE: va de casa en casa y de árbol en árbol
+// =====================================================================
+function elegirObjetivo(y) {
+  const vivos = destruibles.filter((d) => d.vivo);
+  if (!vivos.length) return null;
+  vivos.sort((a, b) => a.pos.distanceTo(y.raiz.position) - b.pos.distanceTo(y.raiz.position));
+  // a veces prefiere casas (es más espectacular)
+  const cerca = vivos.slice(0, 4);
+  const casa = cerca.find((d) => d.tipo === 'casa');
+  return casa && Math.random() < 0.65 ? casa : elegir(cerca);
+}
+const difAngulo = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
+function actualizarIA(dt) {
+  const y = yeti;
+  if (!y) return;
+  const vivo = y.fase === 'vivo' && estado.fase === 'jugando' && !estado.pausa;
+  if (!vivo || y.accion) {
+    if (!y.accion && y.fase === 'vivo') { y.cuerpo.position.y *= 0.9; y.cuerpo.rotation.z *= 0.9; }
+    y.andando = false;
+    return;
+  }
+  y.ia ||= { objetivo: null, espera: 0, sigMirar: rand(10, 15), mirando: 0 };
+  // de vez en cuando se gira hacia el streamer y le ruge
+  y.ia.sigMirar -= dt;
+  if (y.ia.sigMirar <= 0 && y.ia.espera <= 0) { y.ia.sigMirar = rand(12, 20); y.ia.mirando = 2.2; y.ia.espera = 2.2; esperar(0.6, () => rugir(1.2)); }
+  if (y.ia.mirando > 0) {
+    y.ia.mirando -= dt;
+    const dif = difAngulo(Math.atan2(jugador.pos.x - y.raiz.position.x, jugador.pos.z - y.raiz.position.z), y.raiz.rotation.y);
+    y.raiz.rotation.y += Math.sign(dif) * Math.min(Math.abs(dif), dt * 3);
+  }
+  if (y.ia.espera > 0) { y.ia.espera -= dt; y.andando = false; }
+  else {
+    if (!y.ia.objetivo || !y.ia.objetivo.vivo) y.ia.objetivo = elegirObjetivo(y);
+    const o = y.ia.objetivo;
+    if (!o) { y.andando = false; }
+    else {
+      const dx = o.pos.x - y.raiz.position.x, dz = o.pos.z - y.raiz.position.z, dist = Math.hypot(dx, dz);
+      const quiere = Math.atan2(dx, dz), dif = difAngulo(quiere, y.raiz.rotation.y);
+      y.raiz.rotation.y += Math.sign(dif) * Math.min(Math.abs(dif), dt * (1.6 + y.furia * 1.5));
+      const alcance = (o.tipo === 'casa' ? 0.62 : 0.55) * y.escala + o.radio;
+      if (dist > alcance) {
+        y.andando = Math.abs(dif) < 0.7;
+        if (y.andando) {
+          const vel = 0.42 * y.escala * (1 + y.furia * 0.8);
+          y.raiz.position.x += Math.sin(y.raiz.rotation.y) * vel * dt;
+          y.raiz.position.z += Math.cos(y.raiz.rotation.y) * vel * dt;
+        }
+      } else {
+        y.andando = false;
+        if (Math.abs(dif) < 0.3) (o.tipo === 'casa' ? pisotear : arrancar)(y, o);
+      }
+    }
+  }
+  y.raiz.position.y = alturaSuelo(y.raiz.position.x, y.raiz.position.z);
+  // zancadas: balanceo, pisadas que hacen temblar el suelo
+  if (y.andando) {
+    const antes = Math.sin(y.paso || 0);
+    y.paso = (y.paso || 0) + dt * 4.2 * (1 + y.furia * 0.5);
+    const s = Math.sin(y.paso);
+    y.cuerpo.position.y = Math.abs(s) * 0.06;
+    y.cuerpo.rotation.z = s * 0.06;
+    if (Math.sign(s) !== Math.sign(antes)) pisada(y, s > 0 ? 1 : -1);
+  } else {
+    y.cuerpo.position.y *= Math.pow(0.02, dt);
+    y.cuerpo.rotation.z *= Math.pow(0.02, dt);
+  }
+}
+function pisada(y, lado) {
+  const pie = y.raiz.localToWorld(new THREE.Vector3(lado * 0.27, 0, 0.05));
+  pie.y = alturaSuelo(pie.x, pie.z) + 0.02;
+  soltarTrozos(pie, 10, { vel: 1.1, tam: 0.02 });
+  nube(pie, 0.45, 0.8);
+  aplastarAlrededor(pie, 0.22 * y.escala);
+  const k = cercania(pie, 9);
+  if (k > 0.03) { sonidos.play('pisada', k); temblor = Math.max(temblor, 0.035 * k); }
+}
+// pisotón: levanta la pierna, sube los brazos y aplasta la casa
+function pisotear(y, o) {
+  y.accion = true;
+  const dur = 1.35 / (1 + y.furia * 0.3);
+  gesto(y, 'pisoton', dur);
+  esperar(dur * 0.6, () => {
+    if (y.fase !== 'vivo') { y.accion = false; return; }
+    romperCasa(o);
+    aplastarAlrededor(o.pos, 0.35);
+    const pie = y.raiz.localToWorld(new THREE.Vector3(0.2, 0, 0.4));
+    nube(pie.setY(alturaSuelo(pie.x, pie.z) + 0.05), 1.1, 1.2);
+    const k = cercania(pie, 12);
+    if (k > 0.03) { sonidos.play('pisada', Math.min(1, k * 1.5)); temblor = Math.max(temblor, 0.08 * k); }
+    esperar(dur * 0.4, () => {
+      y.accion = false;
+      if (y.fase !== 'vivo') return;
+      y.ia.objetivo = null; y.ia.espera = rand(0.3, 0.8);
+      const r = Math.random();
+      if (r < 0.25) { gesto(y, 'pecho', 1.4); sonidos.play('rugido', 0.7); y.ia.espera = 1.5; }
+      else if (r < 0.55) esperar(0.15, () => rugir(0.9));
+    });
+  });
+}
+// arranca el árbol, lo levanta y lo lanza lejos
+function arrancar(y, o) {
+  y.accion = true;
+  o.vivo = false;
+  sacarArbol(o);
+  const p0 = o.g.position.clone(), r0 = o.g.rotation.clone();
+  const dur = 1.9 / (1 + y.furia * 0.3);
+  gesto(y, 'arrancar', dur);
+  const mD = new THREE.Vector3(), mI = new THREE.Vector3(), manos = new THREE.Vector3();
+  let arrancado = false;
+  animar(dur * 0.74, (k) => {
+    if (y.fase !== 'vivo') return;
+    const kk = k * 0.74;
+    if (kk < 0.27) return; // aún se está agachando
+    if (!arrancado) {
+      arrancado = true;
+      sonidos.play('caePieza');
+      soltarTrozos(p0.clone().setY(p0.y + 0.05), 40, { vel: 1.6, tam: 0.03 });
+      nube(p0.clone().setY(p0.y + 0.1), 0.7, 1);
+    }
+    // el árbol va en sus manos: primero de pie, luego tumbado por encima de la cabeza
+    manoMundo(y, 'D', mD); manoMundo(y, 'I', mI);
+    manos.addVectors(mD, mI).multiplyScalar(0.5);
+    const t = suave(0.27, 0.36, kk);
+    o.g.position.lerpVectors(p0, manos.addScaledVector(_v.set(0, -1, 0), 0.35 * o.alto * (1 - suave(0.36, 0.58, kk))), t);
+    o.g.rotation.set(r0.x + suave(0.36, 0.58, kk) * Math.PI / 2, y.raiz.rotation.y + Math.PI / 2, 0, 'YXZ');
+  }, () => {
+    y.accion = false;
+    if (y.fase !== 'vivo') { tumbarArbolSuelto(o); return; }
+    // ¡lanzado!
+    const dir = new THREE.Vector3(Math.sin(y.raiz.rotation.y + rand(-1.2, 1.2)), 0, Math.cos(y.raiz.rotation.y + rand(-1.2, 1.2)));
+    escombros.push({ m: o.g, v: dir.multiplyScalar(rand(2.2, 3.2)).setY(rand(1.8, 2.6)), w: new THREE.Vector3(rand(-5, 5), rand(-2, 2), rand(-5, 5)), r: 0.05, esArbol: true });
+    sonidos.play('lanzar');
+    rugir(0.8);
+    y.ia.objetivo = null; y.ia.espera = rand(0.4, 0.9);
+  });
+}
+function tumbarArbolSuelto(o) {
+  escombros.push({ m: o.g, v: new THREE.Vector3(rand(-0.5, 0.5), 0.5, rand(-0.5, 0.5)), w: new THREE.Vector3(rand(-3, 3), 0, rand(-3, 3)), r: 0.05, esArbol: true });
+}
+
+// =====================================================================
+//  EL STREAMER EN PRIMERA PERSONA
+// =====================================================================
+const jugador = { pos: INICIO_JUGADOR.clone(), yaw: 0, pitch: 0.26, paso: 0 };
+const OJOS = 0.18;
+const teclasMov = new Set();
+const puntero = new THREE.Vector2();
+let apretado = false, espacio = false, esperaTiro = 0;
+const CADENCIA = 0.1;
+const fijado = () => document.pointerLockElement === canvas;
+addEventListener('keydown', (e) => {
+  if (menuAbierto()) return;
+  teclasMov.add(e.code);
+  if (e.code === 'Space') { e.preventDefault(); if (!espacio) { espacio = true; tirarStreamer(false); } }
+});
+addEventListener('keyup', (e) => { teclasMov.delete(e.code); if (e.code === 'Space') espacio = false; });
+addEventListener('blur', () => { teclasMov.clear(); apretado = false; espacio = false; });
+// mirar como en el juego del árbol: el primer clic atrapa el ratón, la mira se queda en el centro y
+// la cámara se mueve con el ratón. Si el navegador no deja atraparlo, se mira arrastrando.
+let arrastrado = false, mirando = false, sinBloqueo = false;
+const avisoClic = () => $('#clic-jugar')?.classList.toggle('oculto', fijado() || sinBloqueo || estado.fase === 'cargando' || menuAbierto() || !$('#ayuda-teclas').classList.contains('oculto'));
+document.addEventListener('pointerlockchange', avisoClic);
+document.addEventListener('pointerlockerror', () => { sinBloqueo = true; avisoClic(); });
+setInterval(avisoClic, 500);
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+canvas.addEventListener('pointerdown', (e) => {
+  sonidos.iniciar();
+  $('#ayuda-tiro')?.classList.add('oculto');
+  if (!fijado() && sinBloqueo) $('#ayuda-teclas').classList.add('oculto');
+  if (!fijado() && !sinBloqueo) {
+    // este clic solo atrapa el ratón (como en el árbol); si no se puede, se juega arrastrando
+    try {
+      const p = canvas.requestPointerLock?.();
+      if (p?.catch) p.catch(() => { sinBloqueo = true; avisoClic(); });
+      else if (!canvas.requestPointerLock) sinBloqueo = true;
+    } catch { sinBloqueo = true; }
+    setTimeout(() => { if (!fijado()) { sinBloqueo = true; avisoClic(); } }, 400);
+    return;
+  }
+  arrastrado = false;
+  mirando = true;
+  if (e.button === 2) return; // clic derecho: solo mirar
+  apretado = true;
+  tirarStreamer();
+});
+addEventListener('pointerup', () => { apretado = false; mirando = false; });
+const girarVista = (dx, dy, k) => {
+  jugador.yaw -= dx * k;
+  jugador.pitch = Math.max(-1.2, Math.min(1.35, jugador.pitch - dy * k));
+};
+addEventListener('mousemove', (e) => {
+  if (fijado()) return girarVista(e.movementX, e.movementY, 0.0022);
+  if (sinBloqueo && mirando && e.buttons) girarVista(e.movementX, e.movementY, 0.005);
+});
+function actualizarTiros(dt) {
+  esperaTiro -= dt;
+  if ((apretado || espacio) && esperaTiro <= 0) tirarStreamer();
+}
+function actualizarJugador(dt) {
+  const t = (c) => teclasMov.has(c);
+  if (!menuAbierto()) {
+    if (t('ArrowLeft') || t('KeyQ')) jugador.yaw += dt * 1.9;
+    if (t('ArrowRight') || t('KeyE')) jugador.yaw -= dt * 1.9;
+    const f = (t('KeyW') || t('ArrowUp') ? 1 : 0) - (t('KeyS') || t('ArrowDown') ? 1 : 0);
+    const l = (t('KeyD') ? 1 : 0) - (t('KeyA') ? 1 : 0);
+    if (f || l) {
+      const vel = (t('ShiftLeft') || t('ShiftRight') ? 1.15 : 0.6) * dt;
+      const sy = Math.sin(jugador.yaw), cy = Math.cos(jugador.yaw);
+      const mx = -sy * f + cy * l, mz = -cy * f - sy * l, n = Math.hypot(mx, mz);
+      jugador.pos.x += mx / n * vel; jugador.pos.z += mz / n * vel;
+      jugador.paso += vel * 40;
+    }
+  }
+  // no atravesar casas ni al yeti
+  for (const d of destruibles) {
+    if (!d.vivo || d.tipo !== 'casa') continue;
+    empujar(d.pos, d.radio + 0.06);
+  }
+  if (yeti && yeti.fase !== 'muerto') {
+    if (yeti.fase === 'vivo') empujar(yeti.raiz.position, 0.45 * yeti.escala);
+    else empujar(centroTumbado(yeti, 0), 0.9 * yeti.escala);
+  }
+  for (const d of destruibles) if (d.tipo === 'arbol' && d.vivo && Math.abs(d.pos.x - jugador.pos.x) < 0.3 && Math.abs(d.pos.z - jugador.pos.z) < 0.3) empujar(d.pos, 0.05 * d.alto + 0.03);
+  const r = Math.hypot(jugador.pos.x, jugador.pos.z);
+  if (r > 17) { jugador.pos.x *= 17 / r; jugador.pos.z *= 17 / r; }
+  jugador.pos.y = Math.max(alturaSuelo(jugador.pos.x, jugador.pos.z), NIVEL_AGUA - 0.04) + OJOS + Math.sin(jugador.paso) * 0.004;
+  camera.position.copy(jugador.pos).add(_v.set(rand(-1, 1) * temblor * 0.3, rand(-1, 1) * temblor * 0.3, 0));
+  camera.rotation.set(jugador.pitch + rand(-1, 1) * temblor * 0.15, jugador.yaw, 0, 'YXZ');
+  // la nieve que cae y la sombra del sol van con el streamer
+  copos.position.set(camera.position.x, camera.position.y - 2, camera.position.z);
+  // la zona con sombras va delante de donde mira el streamer
+  const cx = camera.position.x - Math.sin(jugador.yaw) * 6, cz = camera.position.z - Math.cos(jugador.yaw) * 6;
+  sol.target.position.set(cx, 0, cz);
+  sol.position.set(cx + 6, 12, cz + 8);
+}
+function empujar(c, radio) {
+  const dx = jugador.pos.x - c.x, dz = jugador.pos.z - c.z, d = Math.hypot(dx, dz);
+  if (d < radio && d > 1e-4) { jugador.pos.x = c.x + dx / d * radio; jugador.pos.z = c.z + dz / d * radio; }
+}
+// apuntar: si el rayo toca al yeti, ahí; si pasa cerca, le ayuda un poco; si no, la bola va al suelo
+function puntoDisparo(ray) {
+  const y = yeti;
+  if (y && y.fase !== 'muerto') {
+    y.modelo.updateMatrixWorld(true);
+    let mejor = null, mejorD = Infinity, cerca = null, mejorA = 0.11;
+    for (const z of ZONAS) {
+      centroZona(y, z, _esf.center);
+      _esf.radius = z.r * y.escala;
+      if (ray.intersectSphere(_esf, _hit)) { const d = _hit.distanceTo(ray.origin); if (d < mejorD) { mejorD = d; mejor = _hit.clone(); } }
+      const a = _v2.copy(_esf.center).sub(ray.origin).angleTo(ray.direction);
+      if (a < mejorA) { mejorA = a; cerca = _esf.center.clone().addScaledVector(ray.origin.clone().sub(_esf.center).normalize(), _esf.radius * 0.85); }
+    }
+    if (mejor || cerca) return { p: mejor || cerca, falla: false };
+  }
+  // al suelo (o lejos)
+  const p = new THREE.Vector3();
+  for (let d = 0.3; d < 14; d += 0.15) {
+    p.copy(ray.origin).addScaledVector(ray.direction, d);
+    if (p.y < alturaSuelo(p.x, p.z)) return { p, falla: true };
+  }
+  return { p, falla: true };
+}
+function tirarStreamer() {
+  const usarPuntero = false; // siempre a la mira del centro
+  if (estado.fase !== 'jugando' || estado.pausa || menuAbierto()) return;
+  camera.updateMatrixWorld();
+  if (usarPuntero) raycaster.setFromCamera(puntero, camera);
+  else raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+  const { p, falla } = puntoDisparo(raycaster.ray);
+  const desde = new THREE.Vector3(0.05, -0.045, -0.12).applyMatrix4(camera.matrixWorld);
+  const d = desde.distanceTo(p);
+  lanzar(desde, p, { tam: 0.022, dur: 0.06 + d / 7, alto: d * 0.03, streamer: true, falla });
+  esperaTiro = CADENCIA;
+}
+
+// flecha en el borde de la pantalla cuando el yeti no se ve
+function indicadorYeti() {
+  const el = $('#flecha'); if (!el) return;
+  if (!yeti || yeti.fase === 'muerto') { el.classList.add('oculto'); return; }
+  const p = centroTumbado(yeti, 0.5).project(camera);
+  const detras = p.z > 1;
+  if (!detras && Math.abs(p.x) < 0.92 && Math.abs(p.y) < 0.92) { el.classList.add('oculto'); return; }
+  let x = detras ? -p.x : p.x, y = detras ? -p.y : p.y;
+  if (detras && Math.abs(x) < 0.05) x = 0.05;
+  const k = 0.86 / Math.max(Math.abs(x), Math.abs(y));
+  x *= k; y *= k;
+  el.classList.remove('oculto');
+  // sin tapar la vida de arriba ni los regalos de los lados
+  el.style.left = Math.min(80, Math.max(20, (x + 1) / 2 * 100)) + '%';
+  el.style.top = Math.min(86, Math.max(34, (1 - y) / 2 * 100)) + '%';
+  el.querySelector('.f-punta').style.transform = `rotate(${Math.atan2(-y, x)}rad)`;
+}
+// imágenes de los regalos y avisos (como en la batalla)
+let imagenesRegalos = {};
+async function cargarImagenesRegalos() {
+  try { const r = await fetch('/api/imagenes-regalos', { cache: 'no-store' }); if (r.ok) { imagenesRegalos = await r.json() || {}; pintarLeyenda(); } } catch { /* emojis */ }
+}
+function imagenRegalo(clave, r = {}) {
+  const url = imagenesRegalos[String(clave).toLowerCase()] || (r.id && imagenesRegalos['id:' + r.id]);
+  if (typeof url === 'string' && url.startsWith('https://')) return url;
+  if (r.img && /^https:\/\/[a-z0-9.-]+\.tiktokcdn(-[a-z]+)?\.com\//.test(r.img)) return r.img;
+  return r.img && /^[a-z0-9-]+$/.test(r.img) ? `/assets/regalos/${r.img}.png` : null;
+}
+function icono(clave, r) {
+  const url = imagenRegalo(clave, r);
+  const emoji = esc(r.emoji || '🎁');
+  return url ? `<img src="${esc(url)}" alt="${emoji}" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'emoji',textContent:${esc(JSON.stringify(r.emoji || '🎁'))}}))">` : `<span class="emoji">${emoji}</span>`;
+}
+function popup(html, equipo, grande, clave) {
+  const cont = $('#popups');
+  const viejo = clave && [...cont.children].find((x) => x.dataset.clave === clave && !x.classList.contains('sale'));
+  if (viejo) {
+    viejo.innerHTML = html;
+    viejo.classList.remove('suma'); void viejo.offsetWidth; viejo.classList.add('suma');
+    clearTimeout(viejo._t);
+    viejo._t = setTimeout(() => { viejo.classList.add('sale'); setTimeout(() => viejo.remove(), 400); }, grande ? 2800 : 1900);
+    return;
+  }
+  const el = document.createElement('div');
+  if (clave) el.dataset.clave = clave;
+  el.className = `popup contorno ${equipo}${grande ? ' grande' : ''}`;
+  el.innerHTML = html;
+  cont.prepend(el);
+  while (cont.children.length > 3) cont.lastChild.remove();
+  el._t = setTimeout(() => { el.classList.add('sale'); setTimeout(() => el.remove(), 400); }, grande ? 2800 : 1700);
+}
+const combos = new Map(); // usuario+regalo -> { total, reps, t } para juntar los avisos de un combo
+
+// ---------------------------------------------------------------------
+//  Calidad, cámara y bucle
+// ---------------------------------------------------------------------
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const gtao = new GTAOPass(scene, camera, 2, 2);
+gtao.updateGtaoMaterial({ radius: 0.18, distanceExponent: 1.4, thickness: 1.2, scale: 1.1, samples: 12 });
+gtao.blendIntensity = 0.8;
+{ const orig = gtao._overrideVisibility.bind(gtao); gtao._overrideVisibility = function () { orig(); scene.traverse((o) => { if (o.visible && (o.isSprite || (o.isMesh && o.material && o.material.transparent))) { o.visible = false; this._visibilityCache.push(o); } }); }; }
+composer.addPass(gtao);
+const bloom = new UnrealBloomPass(new THREE.Vector2(2, 2), 0.14, 0.4, 0.95);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+
+let nivel = 'alta';
+function aplicarCalidad() {
+  const pedida = CFG.calidad || 'auto';
+  nivel = pedida === 'auto' ? (nivelAuto || 'alta') : pedida;
+  const pr = { alta: Math.min(2, devicePixelRatio), media: 1, baja: 0.75 }[nivel] || 1;
+  renderer.setPixelRatio(pr);
+  composer.setPixelRatio(pr);
+  renderer.shadowMap.enabled = nivel !== 'baja';
+  sol.shadow.mapSize.setScalar(nivel === 'alta' ? 4096 : 2048);
+  if (sol.shadow.map) { sol.shadow.map.dispose(); sol.shadow.map = null; }
+  gtao.enabled = nivel === 'alta';
+  scene.traverse((o) => { if (o.userData.pelo) o.visible = nivel !== 'baja'; });
+  ajustar();
+}
+// automática: si va lento, baja la calidad sola
+let nivelAuto = null, fpsT = 0, fpsN = 0;
+function medirFps(dt) {
+  if ((CFG.calidad || 'auto') !== 'auto' || estado.fase === 'cargando') return;
+  fpsT += dt; fpsN++;
+  if (fpsT < 4) return;
+  const fps = fpsN / fpsT; fpsT = 0; fpsN = 0;
+  if (fps < 38 && nivel !== 'baja') { nivelAuto = nivel === 'alta' ? 'media' : 'baja'; aplicarCalidad(); }
+}
+
+function ajustar() {
+  const w = innerWidth, h = innerHeight;
+  renderer.setSize(w, h, false);
+  composer.setSize(w, h);
+  camera.aspect = w / h;
+  camera.fov = camera.aspect < 1 ? 72 : 58; // en vertical, más campo de visión
+  camera.near = 0.01;
+  camera.updateProjectionMatrix();
+  ajustarHud();
+}function ajustarHud() {
+  for (const e of ['rojo', 'azul']) {
+    const l = $(`#leyenda-${e}`); if (!l) continue;
+    l.style.transform = '';
+    const r = l.getBoundingClientRect();
+    const k = Math.min(1, innerHeight / 900 + 0.25, r.height ? (innerHeight * 0.6 - r.top) / r.height : 1);
+    l.style.transform = k < 1 ? `scale(${Math.max(0.45, k)})` : '';
+  }
+}
+addEventListener('resize', ajustar);
+
+let ultimo = performance.now();
+function bucle(ahora) {
+  requestAnimationFrame(bucle);
+  let dt = Math.min(0.05, (ahora - ultimo) / 1000);
+  ultimo = ahora;
+  if (estado.pausa) dt = 0;
+  reloj += dt;
+  for (let i = anims.length - 1; i >= 0; i--) {
+    const a = anims[i];
+    a.t += dt;
+    const k = Math.min(1, a.t / a.dur);
+    a.fn(k);
+    if (k >= 1) { anims.splice(i, 1); a.fin?.(); }
+  }
+  actualizarIA(dt);
+  actualizarYeti(dt);
+  actualizarTiros(dt);
+  moverEscombros(dt);
+  moverHumo(dt);
+  moverRio(dt);
+  actualizarCola(dt);
+  actualizarCuenta(dt);
+  moverProyectiles(dt);
+  moverTrozos(dt);
+  moverNubes(dt);
+  moverCopos(dt);
+  moverNubesCielo(dt);
+  moverEtiquetas(dt);
+  moverCombo(dt);
+  aurora.material.uniforms.uT.value = reloj;
+  temblor *= Math.pow(0.03, dt);
+  actualizarJugador(dt);
+  indicadorYeti();
+  medirFps(dt);
+  composer.render();
+}
+
+// ---------------------------------------------------------------------
+//  Arranque
+// ---------------------------------------------------------------------
+(async () => {
+  crearLuna();
+  ajustar();
+  aplicarConfig(CFG);
+  await Promise.all([cargarConfig(), cargarModelo()]);
+  $('#carga-barra').style.width = '85%';
+  construirPueblo();
+  yeti = crearYeti(1);
+  yeti.raiz.position.copy(SALIDA_YETI).setY(alturaSuelo(SALIDA_YETI.x, SALIDA_YETI.z));
+  ajustar();
+  aplicarCalidad();
+  pintarVida();
+  pintarWins();
+  pintarRanking();
+  cargarImagenesRegalos();
+  conectar();
+  requestAnimationFrame(bucle);
+  await renderer.compileAsync?.(scene, camera).catch(() => {});
+  for (let i = 0; i < 4; i++) await new Promise((r) => requestAnimationFrame(r));
+  $('#carga-barra').style.width = '100%';
+  $('#carga').classList.add('fuera');
+  setTimeout(() => $('#carga')?.remove(), 800);
+  estado.fase = 'jugando';
+  esperar(0.6, () => rugir(1.2));
+  $('#ayuda-tiro').classList.remove('oculto');
+  setTimeout(() => $('#ayuda-tiro').classList.add('oculto'), 9000);
+  if (location.search.includes('prueba')) { $('#teclas').classList.remove('oculto'); setTimeout(() => $('#teclas').classList.add('oculto'), 15000); }
+  if (sonidos.iniciar() !== 'running') $('#aviso-sonido').classList.remove('oculto');
+  $('#ayuda-teclas').classList.remove('oculto');
+  $('#ayuda-tiro')?.classList.add('oculto');
+  window.listo = true;
+  window.__yeti = { get yeti() { return yeti; }, recibirRegalo, regaloDePrueba, estado, danar, curar, tirarStreamer, camera, jugador, destruibles, romperCasa, foto: (q = 0.88) => { composer.render(); return renderer.domElement.toDataURL('image/jpeg', q); } };
+})();
+
+// ---------- Mover y cambiar el tamaño de los carteles (menú · Pantalla) ----------
+var editorOverlays = crearEditorOverlays({ juego: 'yeti', piezas: [
+  { sel: '#titulo', nombre: 'Título' }, { sel: '#vida-yeti', nombre: 'Vida del yeti' }, { sel: '#ronda', nombre: 'Yeti nº' },
+  { sel: '#wins', nombre: 'Wins' }, { sel: '#casas', nombre: 'Casas' }, { sel: '#sello', nombre: 'TikJaleo' },
+  { sel: '#leyenda-rojo', nombre: 'Regalos villanos' }, { sel: '#leyenda-azul', nombre: 'Regalos héroes' },
+  { sel: '#rank-rojo', nombre: 'Ranking villanos', clase: 'con' }, { sel: '#rank-azul', nombre: 'Ranking héroes', clase: 'con' },
+  { sel: '#popups', nombre: 'Avisos de regalos' },
+] });
+editorOverlays.aplicar(CFG?.overlays?.yeti);
+$('#m-mover').onclick = () => { cerrarMenu(); editorOverlays.abrir(); };

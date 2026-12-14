@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Decora el árbol</title>
+  <link rel="stylesheet" href="estilo.css">
+  <script type="importmap">
+    { "imports": { "three": "/lib/three.module.js", "three/addons/": "/jsm/" } }
+  </script>
+</head>
+<body>
+  <div id="juego">
+    <canvas id="escena"></canvas>
+
+    <div id="hud">
+      <div id="marca"></div>
+
+      <header id="cabecera">
+        <div id="titulo"><span class="orn">✦</span>Decora el árbol<span class="orn">✦</span></div>
+        <div id="barra">
+          <div id="relleno"></div>
+          <div id="barra-texto"></div>
+        </div>
+        <div id="sub">
+          <span id="contador">0 / 40 bolas</span>
+          <span id="wins">Wins: 0/10</span>
+          <span id="tiempo">⏱ 0:00</span>
+        </div>
+        <div id="sello" data-estilo="neon"><span class="s-tik">Tik</span><span class="s-jaleo">Jaleo</span><span class="s-com">.com</span></div>
+      </header>
+
+      <div class="leyenda izq" id="leyenda-izq"></div>
+      <div class="leyenda der" id="leyenda-der"></div>
+
+      <div id="estado"></div>
+
+      <aside class="ranking izq nieve" id="rank-ayuda">
+        <h3>Ayudantes</h3>
+        <ol></ol>
+      </aside>
+      <aside class="ranking der nieve" id="rank-sabotaje">
+        <h3>Saboteadores</h3>
+        <ol></ol>
+      </aside>
+
+      <div id="etiquetas"></div>
+      <div id="popups"></div>
+      <div id="combo" class="oculto contorno"></div>
+      <div id="hito" class="oculto contorno"></div>
+      <div id="victoria" class="oculto">
+        <div class="v-titulo contorno">🏆 VICTORIA EN</div>
+        <div class="v-num">20</div>
+        <div class="v-sub contorno">😈 ¡Mándame regalos para impedirlo!</div>
+      </div>
+
+      <div id="banner" class="oculto">
+        <div class="b-titulo"></div>
+        <div class="b-sub"></div>
+        <div class="b-extra"></div>
+      </div>
+
+      <div id="mira" class="oculto"></div>
+
+      <div id="aviso-sonido" class="oculto">🔊 Haz clic aquí para activar el sonido</div>
+      <div id="ayuda-teclas" class="oculto"></div>
+    </div>
+
+    <div id="ajustes" class="oculto">
+      <div class="aj-caja">
+        <h2>Ajustes</h2>
+        <nav class="aj-pestanas">
+          <button data-tab="controles" class="activa">🎮 Controles</button>
+          <button data-tab="raton">🖱️ Ratón</button>
+          <button data-tab="wins">🏆 Wins</button>
+          <button data-tab="pantalla">🖥️ Pantalla</button>
+          <button data-tab="pruebas">🎁 Pruebas</button>
+        </nav>
+
+        <section class="aj-seccion activa" data-tab="controles">
+          <p class="aj-nota">Haz clic en una tecla y pulsa la nueva para cambiarla · <b>Borrar</b> la deja vacía · <b>Esc</b> cancela</p>
+          <div id="aj-lista"></div>
+        </section>
+
+        <section class="aj-seccion" data-tab="raton">
+          <div class="aj-grupo">🖱️ Ratón</div>
+          <label class="aj-fila">Sensibilidad <span class="aj-botones"><input type="range" id="aj-sens" min="0.2" max="3" step="0.1"><b id="aj-sens-valor">1.0×</b></span></label>
+          <label class="aj-fila">Invertir vista arriba/abajo <input type="checkbox" id="aj-invertir"></label>
+        </section>
+
+        <section class="aj-seccion" data-tab="wins">
+          <div class="aj-grupo">🏆 Contador de wins</div>
+          <p class="aj-nota">Cada árbol terminado suma una win. Se guarda aunque cierres el juego.</p>
+          <label class="aj-fila">Mostrar el contador <input type="checkbox" id="aj-wins-ver"></label>
+          <div class="aj-fila"><span>Meta de wins</span><span class="aj-botones">
+            <button class="aj-num" data-wins="meta" data-d="-1">−</button><b id="aj-wins-meta" class="aj-valor">10</b><button class="aj-num" data-wins="meta" data-d="1">+</button></span></div>
+          <div class="aj-fila"><span>Wins ahora</span><span class="aj-botones">
+            <button class="aj-num" data-wins="actual" data-d="-1">−</button><b id="aj-wins-actual" class="aj-valor">0</b><button class="aj-num" data-wins="actual" data-d="1">+</button></span></div>
+          <div class="aj-fila" id="aj-wreg-mas-fila"><span>Wins que suma el regalo 🏆</span><span class="aj-botones">
+            <button class="aj-num" data-wreg="win_mas" data-d="-1">−</button><b id="aj-wreg-win_mas" class="aj-valor">1</b><button class="aj-num" data-wreg="win_mas" data-d="1">+</button></span></div>
+          <div class="aj-fila" id="aj-wreg-menos-fila"><span>Wins que quita el regalo 💔</span><span class="aj-botones">
+            <button class="aj-num" data-wreg="win_menos" data-d="-1">−</button><b id="aj-wreg-win_menos" class="aj-valor">1</b><button class="aj-num" data-wreg="win_menos" data-d="1">+</button></span></div>
+          <div class="aj-fila"><span>Empezar de cero</span><span class="aj-botones"><button class="aj-tecla" id="aj-wins-cero">Poner a 0</button></span></div>
+        </section>
+
+        <section class="aj-seccion" data-tab="pantalla">
+          <div class="aj-grupo">🖥️ Pantalla</div>
+          <label class="aj-fila">Mostrar los regalos en los laterales <input type="checkbox" id="aj-hud"></label>
+          <label class="aj-fila">Tamaño de los regalos <span class="aj-botones"><input type="range" id="aj-tam" min="0.6" max="1.5" step="0.05"><b id="aj-tam-valor">100%</b></span></label>
+          <label class="aj-fila">Mostrar los controles al abrir el juego <input type="checkbox" id="aj-mostrar"></label>
+          <div class="aj-fila"><span>Mover y cambiar el tamaño de los carteles</span><span class="aj-botones"><button class="aj-tecla" id="aj-mover">✥ Colocar</button></span></div>
+        </section>
+
+        <section class="aj-seccion" data-tab="pruebas">
+          <p class="aj-nota">Teclas para simular regalos sin estar en directo</p>
+          <div id="aj-lista-pruebas"></div>
+        </section>
+
+        <p class="aj-nota aj-esc">Este panel se abre y se cierra con <b>Esc</b></p>
+        <div class="aj-pie">
+          <button id="aj-restaurar">↺ Restaurar</button>
+          <button id="aj-cerrar" class="principal">¡A jugar!</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- pantalla de carga (se ve al instante, antes de que arranque el juego) -->
+  <div id="carga">
+    <div class="carga-caja">
+      <div class="carga-arbol">🎄</div>
+      <div class="carga-titulo"><span class="orn">✦</span>Decora el árbol<span class="orn">✦</span></div>
+      <div class="carga-pista"><div id="carga-barra"></div></div>
+      <div class="carga-texto">Preparando el salón…</div>
+      <div class="carga-marca"><span class="s-tik">Tik</span><span class="s-jaleo">Jaleo</span><span class="s-com">.com</span></div>
+    </div>
+  </div>
+
+  <script type="module" src="juego.js"></script>
+</body>
+</html>
