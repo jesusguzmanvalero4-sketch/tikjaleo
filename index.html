@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TikJaleo · Juegos interactivos para tus directos de TikTok</title>
-<meta name="description" content="Juegos para tus directos de TikTok que tu público controla con regalos. Descarga TikJaleo para Windows y monta el jaleo en 5 minutos.">
+<meta name="description" content="Juegos en 3D para tus directos de TikTok que tu público controla con regalos. Descarga TikJaleo para Windows y monta el jaleo en 5 minutos.">
 <meta property="og:title" content="TikJaleo · Juegos para tus directos de TikTok">
 <meta property="og:description" content="Juegos para tus directos que tu público controla con regalos: Decora el árbol y La noche del yeti, y muy pronto La Gran Escalada. Para TikTok LIVE Studio y OBS.">
-<meta property="og:image" content="https://tikjaleo.com/img/juego.jpg">
+<meta property="og:image" content="https://tikjaleo.com/img/portada-arbol.jpg">
 <link rel="canonical" href="https://tikjaleo.com/">
 <meta property="og:url" content="https://tikjaleo.com/">
 <meta property="og:site_name" content="TikJaleo">
@@ -33,34 +33,31 @@
   }
   a{color:inherit}
   img{max-width:100%;display:block}
-  .ancho{width:min(1140px,100% - 40px);margin-inline:auto}
-
-  /* Aviso de arriba */
-  .aviso{background:linear-gradient(90deg,var(--rojo-osc),var(--rojo),var(--rojo-osc));text-align:center;font-size:.92em;padding:8px 14px;font-weight:600}
-  .aviso b{color:var(--oro)}
+  .ancho{width:min(1180px,100% - 40px);margin-inline:auto}
 
   /* Cabecera */
-  header{position:sticky;top:0;z-index:10;background:rgba(18,7,11,.86);backdrop-filter:blur(10px);border-bottom:1px solid var(--borde)}
-  .barra{display:flex;align-items:center;gap:24px;height:70px}
-  .marca{display:flex;align-items:center;gap:10px;text-decoration:none;font:italic 900 1.7em var(--serif);color:#fff}
-  .marca img{width:40px;height:40px;border-radius:10px}
+  header{position:sticky;top:0;z-index:20;background:rgba(18,7,11,.88);backdrop-filter:blur(10px);border-bottom:1px solid var(--borde)}
+  .barra{display:flex;align-items:center;gap:22px;height:68px}
+  .marca{display:flex;align-items:center;gap:10px;text-decoration:none;font:italic 900 1.6em var(--serif);color:#fff}
+  .marca img{width:38px;height:38px;border-radius:10px}
   .marca span{color:var(--rojo)}
-  nav{display:flex;gap:22px;margin-left:auto}
-  nav a{text-decoration:none;color:var(--suave);font-weight:600;font-size:.95em}
+  nav{display:flex;gap:20px;margin-left:auto}
+  nav a{text-decoration:none;color:var(--suave);font-weight:600;font-size:.92em}
   nav a:hover{color:#fff}
-  .cuenta-link{text-decoration:none;color:var(--suave);font-weight:600;font-size:.95em;white-space:nowrap}
+  .cuenta-link{text-decoration:none;color:var(--suave);font-weight:600;font-size:.92em;white-space:nowrap}
   .cuenta-link:hover{color:#fff}
-  .boton{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:13px 24px;border-radius:999px;font-weight:800;text-decoration:none;border:0;cursor:pointer;font-size:1em;transition:transform .15s,box-shadow .15s}
+  .boton{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:13px 24px;border-radius:999px;font-weight:800;text-decoration:none;border:0;cursor:pointer;font-size:1em;font-family:inherit;transition:transform .15s,box-shadow .15s}
   .boton:hover{transform:translateY(-2px)}
   .boton.oro{background:linear-gradient(180deg,#ffd970,var(--oro-osc));color:#3a2005;box-shadow:0 6px 24px rgba(245,196,69,.35)}
   .boton.rojo{background:linear-gradient(180deg,#ef4550,var(--rojo-osc));color:#fff;box-shadow:0 6px 24px rgba(212,42,53,.4)}
   .boton.linea{border:2px solid var(--borde);color:#fff;background:transparent}
-  .boton.peq{padding:9px 18px;font-size:.92em}
+  .boton.peq{padding:9px 18px;font-size:.9em}
 
   /* Portada */
-  .portada{display:grid;grid-template-columns:1.05fr 1fr;gap:40px;align-items:center;padding:64px 0 40px}
-  .chapa{display:inline-block;padding:6px 14px;border-radius:999px;border:1px solid var(--borde);color:var(--oro);font-weight:700;font-size:.85em;letter-spacing:.04em;text-transform:uppercase}
-  h1{font:italic 900 clamp(2.3em,5vw,3.6em)/1.08 var(--serif);margin:18px 0 16px}
+  .portada{display:grid;grid-template-columns:1.05fr 1fr;gap:40px;align-items:center;padding:60px 0 36px}
+  .chapa{display:inline-block;padding:6px 14px;border-radius:999px;border:1px solid var(--borde);color:var(--oro);font-weight:700;font-size:.82em;letter-spacing:.06em;text-transform:uppercase}
+  .chapa.punto::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:#6fdc94;box-shadow:0 0 8px #6fdc94;margin-right:8px;vertical-align:1px}
+  h1{font:italic 900 clamp(2.4em,5.2vw,3.8em)/1.05 var(--serif);margin:18px 0 16px}
   h1 em{color:var(--oro);font-style:italic}
   .portada p.sub{font-size:1.15em;color:var(--suave);margin:0 0 28px;max-width:34em}
   .acciones{display:flex;flex-wrap:wrap;gap:14px;align-items:center}
@@ -69,11 +66,11 @@
   /* Montaje: portátil + móvil */
   .montaje{position:relative;height:520px}
   .portatil{position:absolute;left:0;top:70px;width:82%}
-  .portatil .pantalla{border:10px solid #222;border-bottom-width:14px;border-radius:14px 14px 0 0;background:#111;overflow:hidden;aspect-ratio:929/600;box-shadow:0 20px 60px rgba(0,0,0,.6)}
+  .portatil .pantalla{border:10px solid #222;border-bottom-width:14px;border-radius:14px 14px 0 0;background:#111;overflow:hidden;aspect-ratio:1395/900;box-shadow:0 20px 60px rgba(0,0,0,.6)}
   .portatil .pantalla img{width:100%;height:100%;object-fit:cover;object-position:top left}
   .portatil .base{height:14px;margin:0 -7%;background:linear-gradient(#3a3a3a,#1a1a1a);border-radius:0 0 14px 14px}
   .movil{position:absolute;right:0;top:0;width:250px;aspect-ratio:9/16;border:9px solid #0b0b0b;border-radius:34px;overflow:hidden;background:#000;box-shadow:0 30px 70px rgba(0,0,0,.7),0 0 0 2px #333;transform:rotate(4deg)}
-  .movil img,.movil video{width:100%;height:100%;object-fit:cover;display:block}
+  .movil video{width:100%;height:100%;object-fit:cover;display:block}
   .movil::before{content:"";position:absolute;top:8px;left:50%;translate:-50% 0;width:70px;height:18px;border-radius:12px;background:#0b0b0b;z-index:2}
   .directo{position:absolute;z-index:3;top:34px;left:14px;background:var(--rojo);color:#fff;font-weight:800;font-size:.7em;padding:2px 8px;border-radius:6px;letter-spacing:.05em}
   .burbuja{position:absolute;z-index:4;background:var(--papel);color:#3a2414;font-weight:700;font-size:.85em;padding:8px 14px;border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.5);white-space:nowrap}
@@ -81,50 +78,64 @@
   .burbuja.b2{right:205px;top:300px;animation:flota 4s ease-in-out -2s infinite}
   @keyframes flota{50%{transform:translateY(-8px)}}
 
-  .compat{display:flex;flex-wrap:wrap;justify-content:center;gap:12px 34px;padding:22px 0;border-block:1px solid var(--borde);color:var(--suave);font-weight:600;font-size:.95em}
-  .compat b{color:#fff}
+  /* Ventajas */
+  .ventajas{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin:10px 0 0}
+  .ventaja{background:var(--panel);border:1px solid var(--borde);border-radius:18px;padding:20px 22px}
+  .ventaja b{display:block;font-size:1.12em;color:#fff;margin-bottom:2px}
+  .ventaja span{color:var(--suave);font-size:.9em}
 
   /* Secciones */
-  section{padding:80px 0 20px;scroll-margin-top:40px}
-  .titulo{text-align:center;max-width:720px;margin:0 auto 44px}
-  .titulo h2{font:italic 900 clamp(1.9em,3.6vw,2.6em)/1.15 var(--serif);margin:12px 0 10px}
+  section{padding:90px 0 10px;scroll-margin-top:50px}
+  .titulo{text-align:center;max-width:740px;margin:0 auto 44px}
+  .titulo h2{font:italic 900 clamp(1.9em,3.8vw,2.8em)/1.12 var(--serif);margin:12px 0 10px}
   .titulo p{color:var(--suave);margin:0}
 
-  .pasos{display:grid;grid-template-columns:repeat(3,1fr);gap:22px}
-  .paso{background:var(--panel);border:1px solid var(--borde);border-radius:20px;padding:28px}
-  .paso .num{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;font:900 1.2em var(--serif);background:var(--rojo);color:#fff;margin-bottom:14px}
-  .paso h3{margin:0 0 6px;font-size:1.15em}
-  .paso p{margin:0;color:var(--suave);font-size:.95em}
+  /* Biblioteca de juegos */
+  .biblioteca{display:grid;grid-template-columns:repeat(3,1fr);gap:24px}
+  .tarjeta{display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--borde);border-radius:22px;overflow:hidden;box-shadow:0 16px 40px rgba(0,0,0,.45);transition:transform .2s,box-shadow .2s}
+  .tarjeta:hover{transform:translateY(-4px);box-shadow:0 24px 54px rgba(0,0,0,.6)}
+  .tarjeta .foto{position:relative;aspect-ratio:16/9;background:#000}
+  .tarjeta .foto img{width:100%;height:100%;object-fit:cover}
+  .etqs{position:absolute;top:10px;left:10px;right:10px;display:flex;justify-content:space-between;align-items:flex-start;gap:8px;pointer-events:none}
+  .etq{background:rgba(10,4,6,.78);color:#fff;font-weight:800;font-size:.68em;letter-spacing:.07em;padding:4px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.18)}
+  .etq.hot{background:linear-gradient(#ff7a2f,#d42a35);border-color:#ffd970}
+  .etq.pronto{background:linear-gradient(#ffdf4a,#ff9d1a);color:#4a1800;border-color:#fff}
+  .botones{margin-top:auto;display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .botones .boton{width:100%;padding-inline:10px}
+  .tarjeta .cuerpo{display:flex;flex-direction:column;flex:1;padding:20px 22px 22px}
+  .tarjeta h3{font:italic 900 1.45em var(--serif);margin:0 0 4px}
+  .tarjeta .tipo{color:var(--oro);font-weight:700;font-size:.78em;letter-spacing:.06em;text-transform:uppercase;margin-bottom:8px}
+  .tarjeta p{color:var(--suave);font-size:.93em;margin:0 0 14px}
+  .mini{display:grid;gap:6px;margin:0 0 18px;font-size:.86em}
+  .mini div{background:rgba(0,0,0,.25);border-radius:10px;padding:8px 12px;color:var(--suave)}
+  .mini b{color:#6fdc94}.mini .s b{color:#ff7b84}
+  .tarjeta.mas{align-items:center;justify-content:center;text-align:center;padding:30px;background:linear-gradient(160deg,rgba(212,42,53,.18),rgba(47,154,85,.14));border-style:dashed}
+  .tarjeta.mas .ico{font-size:2.6em}
+  .tarjeta.mas h3{margin:8px 0 6px}
+  .tarjeta.mas p{margin:0}
 
-  /* Juego */
-  .juego{display:grid;grid-template-columns:400px 1fr;gap:44px;align-items:center;background:linear-gradient(135deg,rgba(47,154,85,.16),rgba(212,42,53,.12));border:1px solid var(--borde);border-radius:28px;padding:36px}
-  .juego img,.juego video{width:100%;border-radius:20px;box-shadow:0 20px 50px rgba(0,0,0,.55);display:block}
-  .juego h3{font:italic 900 2.1em var(--serif);margin:6px 0 8px}
-  .juego p{color:var(--suave)}
-  .regalos{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin:22px 0 0}
-  .regalos div{background:rgba(0,0,0,.25);border-radius:16px;padding:16px 18px}
-  .regalos h4{margin:0 0 8px;font-size:1em}
-  .regalos ul{margin:0;padding-left:18px;color:var(--suave);font-size:.93em}
-  .ayuda h4{color:#6fdc94}.sabo h4{color:#ff7b84}.rojo-eq h4{color:#ff7b84}.azul-eq h4{color:#7fb4ff}
-  .juego + .juego{margin-top:28px}
-  .juego.alt{background:linear-gradient(135deg,rgba(212,42,53,.14),rgba(60,110,230,.14))}
-  .juego img{aspect-ratio:auto;object-fit:cover}
-  .juego.esc{background:linear-gradient(135deg,rgba(255,165,40,.16),rgba(80,140,230,.12))}
-  .chapa.nuevo{background:linear-gradient(#ffdf4a,#ff9d1a);color:#4a1800;border-color:#fff3}
-  /* Portadas */
-  .portadas{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin:0 0 34px}
-  .portadas a{position:relative;display:block;border-radius:18px;overflow:hidden;border:1px solid var(--borde);box-shadow:0 14px 34px rgba(0,0,0,.5);transition:transform .2s,box-shadow .2s}
-  .portadas a:hover{transform:translateY(-4px) scale(1.02);box-shadow:0 20px 44px rgba(0,0,0,.6)}
-  .portadas img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover}
-  .portadas .etq{position:absolute;top:10px;right:10px;background:linear-gradient(#ffdf4a,#ff9d1a);color:#4a1800;font-weight:900;font-size:.75em;padding:4px 11px;border-radius:999px;border:2px solid #fff;transform:rotate(5deg);box-shadow:0 4px 12px rgba(0,0,0,.45)}
-  .pronto{margin-top:22px;text-align:center;color:var(--suave);font-size:.95em}
-  .pronto b{color:var(--oro)}
+  /* Novedades */
+  .novedades{display:grid;grid-template-columns:repeat(3,1fr);gap:22px}
+  .nov{background:var(--panel);border:1px solid var(--borde);border-radius:20px;padding:22px 24px}
+  .nov .tipo{display:inline-block;font-weight:800;font-size:.75em;padding:3px 10px;border-radius:999px;background:rgba(245,196,69,.14);color:var(--oro);margin-right:8px}
+  .nov time{color:var(--suave);font-size:.82em}
+  .nov h3{margin:10px 0 8px;font-size:1.1em}
+  .nov p{margin:0;color:var(--suave);font-size:.92em}
+  .nov ul{margin:8px 0 0;padding-left:18px;color:var(--suave);font-size:.9em}
 
+  /* Funciones */
   .funciones{display:grid;grid-template-columns:repeat(3,1fr);gap:20px}
   .funcion{background:var(--panel);border:1px solid var(--borde);border-radius:20px;padding:24px}
   .funcion .ico{font-size:1.9em}
   .funcion h3{margin:8px 0 6px;font-size:1.08em}
   .funcion p{margin:0;color:var(--suave);font-size:.94em}
+
+  /* Cómo funciona */
+  .pasos{display:grid;grid-template-columns:repeat(3,1fr);gap:22px}
+  .paso{background:var(--panel);border:1px solid var(--borde);border-radius:20px;padding:28px}
+  .paso .num{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;font:900 1.2em var(--serif);background:var(--rojo);color:#fff;margin-bottom:14px}
+  .paso h3{margin:0 0 6px;font-size:1.15em}
+  .paso p{margin:0;color:var(--suave);font-size:.95em}
 
   /* Precios */
   .precios{display:grid;grid-template-columns:repeat(2,minmax(0,360px));justify-content:center;gap:24px}
@@ -149,14 +160,20 @@
   details p{margin:0 0 18px;color:var(--suave)}
 
   /* Descarga final */
-  .final{margin:80px auto 0;text-align:center;padding:56px 24px;border-radius:28px;background:linear-gradient(135deg,var(--rojo-osc),#4a0a10 50%,var(--verde-osc));border:1px solid var(--borde)}
+  .final{margin:90px auto 0;text-align:center;padding:56px 24px;border-radius:28px;background:linear-gradient(135deg,var(--rojo-osc),#4a0a10 50%,var(--verde-osc));border:1px solid var(--borde)}
   .final h2{font:italic 900 clamp(1.8em,3.5vw,2.5em) var(--serif);margin:0 0 10px}
   .final p{color:#f0dcd0;margin:0 0 26px}
 
   footer{padding:50px 0 40px;color:var(--suave);font-size:.85em;text-align:center}
   footer p{margin:4px 0}
 
-  @media (max-width:900px){
+  /* Ventana del vídeo */
+  #visor{position:fixed;inset:0;z-index:50;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.82);backdrop-filter:blur(6px);padding:20px}
+  #visor.abierto{display:flex}
+  #visor video{max-height:88vh;max-width:min(92vw,520px);aspect-ratio:9/16;border-radius:20px;box-shadow:0 30px 80px rgba(0,0,0,.8);background:#000}
+  #visor button{position:absolute;top:16px;right:18px;width:44px;height:44px;border-radius:50%;border:1px solid rgba(255,255,255,.3);background:rgba(20,8,10,.85);color:#fff;font-size:1.4em;cursor:pointer}
+
+  @media (max-width:980px){
     nav{display:none}
     .cuenta-link{margin-left:auto}
     .portada{grid-template-columns:1fr;padding-top:40px;text-align:center}
@@ -165,13 +182,15 @@
     .montaje{height:440px;max-width:520px;margin:0 auto;width:100%}
     .movil{width:200px}
     .burbuja{display:none}
+    .ventajas{grid-template-columns:1fr 1fr}
+    .biblioteca,.novedades{grid-template-columns:1fr 1fr}
     .pasos,.funciones{grid-template-columns:1fr}
-    .juego{grid-template-columns:1fr;padding:24px}
-    .juego video{max-width:300px;margin:0 auto} .juego img{width:100%}
-    .portadas{grid-template-columns:repeat(3,1fr);gap:8px}
-    .portadas .etq{top:5px;right:5px;font-size:.55em;padding:2px 7px;border-width:1px}
-    .regalos{grid-template-columns:1fr}
     .precios{grid-template-columns:1fr}
+  }
+  @media (max-width:640px){
+    .biblioteca,.novedades{grid-template-columns:1fr}
+    .ventaja{padding:14px 16px}
+    .ventaja b{font-size:1em}
   }
   @media (max-width:520px){
     .barra .boton{display:none}
@@ -183,14 +202,14 @@
 </head>
 <body id="inicio">
 
-<div class="aviso">❄️ <b>Nuevo:</b> «La noche del yeti» se une a «Decora el árbol», y muy pronto llega «La Gran Escalada»</div>
-
 <header>
   <div class="ancho barra">
     <a class="marca" href="#inicio"><img src="img/icono.png" alt=""><b>Tik<span>Jaleo</span></b></a>
     <nav>
-      <a href="#como">Cómo funciona</a>
       <a href="#juegos">Juegos</a>
+      <a href="#novedades">Novedades</a>
+      <a href="#funciones">Funciones</a>
+      <a href="#como">Cómo funciona</a>
       <a href="#precios">Precios</a>
       <a href="#preguntas">Preguntas</a>
     </nav>
@@ -202,14 +221,14 @@
 <main class="ancho">
   <div class="portada">
     <div>
-      <span class="chapa">⚡ Juegos interactivos para TikTok LIVE</span>
+      <span class="chapa punto">Funciona con TikTok LIVE Studio y OBS</span>
       <h1>Tu público <em>manda</em> en tu directo</h1>
-      <p class="sub">Juegos en 3D para TikTok LIVE donde cada regalo hace algo: unos te ayudan, otros te sabotean. Decora el árbol, derriba al yeti o sube la montaña. Más jaleo, más regalos y un directo que nadie quiere perderse.</p>
+      <p class="sub">TikJaleo convierte cada regalo, like y follow en acciones dentro de juegos en 3D: unos te ayudan, otros te sabotean. Más interacción, más regalos y un directo que nadie quiere perderse.</p>
       <div class="acciones">
         <a class="boton rojo descargar" href="#">⬇ Descargar para Windows</a>
         <a class="boton linea" href="#precios">Ver precios</a>
       </div>
-      <p class="nota">Para Windows 10 y 11 · Listo en 5 minutos · Sin permanencia</p>
+      <p class="nota">Windows 10 y 11 · Listo en 5 minutos · Se actualiza solo · Sin permanencia</p>
     </div>
 
     <div class="montaje" aria-hidden="true">
@@ -226,17 +245,131 @@
     </div>
   </div>
 
-  <div class="compat">
-    <span>✅ <b>TikTok LIVE Studio</b></span>
-    <span>✅ <b>OBS Studio</b></span>
-    <span>✅ <b>Pantalla vertical 9:16</b></span>
-    <span>✅ <b>Actualizaciones automáticas</b></span>
+  <div class="ventajas">
+    <div class="ventaja"><b>🎮 Juegos en 3D</b><span>que tu público controla con regalos</span></div>
+    <div class="ventaja"><b>🏆 Wins y rankings</b><span>metas de wins, héroes y villanos</span></div>
+    <div class="ventaja"><b>⚡ Al instante</b><span>conecta tu directo con tu usuario</span></div>
+    <div class="ventaja"><b>🔄 Siempre al día</b><span>juegos nuevos que llegan solos</span></div>
   </div>
+
+  <section id="juegos">
+    <div class="titulo">
+      <span class="chapa">Biblioteca de juegos</span>
+      <h2>Los regalos mandan</h2>
+      <p>Cada regalo lanza una acción: te ayuda, te sabotea o suma wins. Tú eliges qué hace cada regalo y cuánto. Todos los juegos van incluidos en tu suscripción.</p>
+    </div>
+    <div class="biblioteca">
+      <article class="tarjeta">
+        <div class="foto">
+          <img src="img/portada-arbol.jpg" alt="Decora el árbol" loading="lazy">
+          <div class="etqs"><span class="etq">JUEGO 3D</span><span class="etq hot">🔥 HOT</span></div>
+        </div>
+        <div class="cuerpo">
+          <div class="tipo">🎄 Navidad · primera persona</div>
+          <h3>Decora el árbol</h3>
+          <p>Paséate por el salón y cuelga bolas en el árbol mientras tu público te ayuda… o te lo pone muy difícil. Cuando el árbol está completo empieza la cuenta atrás: si nadie lo sabotea, ¡victoria y +1 win!</p>
+          <div class="mini">
+            <div><b>💚 Ayudan:</b> cuelgan bolas, encogen el árbol, Papá Noel lo llena de adornos</div>
+            <div class="s"><b>💥 Sabotean:</b> apagón, un gato o un ladrón se llevan las bolas, el árbol crece o cae</div>
+          </div>
+          <div class="botones"><button class="boton linea peq ver-video" data-video="img/juego.mp4?v=20261215" data-poster="img/juego.jpg?v=20261215">▶ Ver vídeo</button><a class="boton rojo peq descargar" href="#">⬇ Descargar</a></div>
+        </div>
+      </article>
+
+      <article class="tarjeta">
+        <div class="foto">
+          <img src="img/portada-escalada.jpg" alt="La Gran Escalada" loading="lazy">
+          <div class="etqs"><span class="etq">JUEGO 3D</span><span class="etq pronto">¡MUY PRONTO!</span></div>
+        </div>
+        <div class="cuerpo">
+          <div class="tipo">🏔️ Avanza o retrocede · tercera persona</div>
+          <h3>La Gran Escalada</h3>
+          <p>Un elfo tiene que subir una montaña nevada hasta la cima. Unos regalos lo empujan hacia arriba con globos o un cohete, y otros le lanzan bolas de nieve, rayos y avalanchas que lo mandan para abajo… incluso por debajo de la salida. Si aguanta en la cima, ¡+1 win!</p>
+          <div class="mini">
+            <div><b>💚 Ayudan:</b> globos, cohete, escudo y ruleta de multiplicadores</div>
+            <div class="s"><b>💥 Sabotean:</b> bolas de nieve gigantes, rayos, avalanchas y congelar</div>
+          </div>
+          <div class="botones"><button class="boton linea peq ver-video" data-video="img/escalada.mp4?v=20261215" data-poster="img/escalada-video.jpg?v=20261215">▶ Ver vídeo</button><a class="boton rojo peq descargar" href="#">⬇ Descargar</a></div>
+        </div>
+      </article>
+
+      <!-- BATALLA OCULTA hasta tener su portada: copiar una tarjeta con img/portada-batalla.jpg, vídeo img/batalla.mp4 -->
+
+      <article class="tarjeta">
+        <div class="foto">
+          <img src="img/portada-yeti.jpg" alt="La noche del yeti" loading="lazy">
+          <div class="etqs"><span class="etq">JUEGO 3D</span><span class="etq hot">🔥 HOT</span></div>
+        </div>
+        <div class="cuerpo">
+          <div class="tipo">👹 Acción · primera persona</div>
+          <h3>La noche del yeti</h3>
+          <p>Un yeti gigante arrasa las cabañas del bosque y tú le tiras bolas de nieve para derribarlo. Cuando cae tiene 30 segundos de agonía: si nadie lo cura, +1 win y sale otro más fuerte. Si destroza todas las cabañas, gana él.</p>
+          <div class="mini">
+            <div><b>💚 Héroes:</b> lanzan bolas por ti, bolas gigantes y avalanchas</div>
+            <div class="s"><b>💥 Villanos:</b> curan al yeti, le ponen armadura y lo levantan furioso</div>
+          </div>
+          <div class="botones"><button class="boton linea peq ver-video" data-video="img/yeti.mp4?v=20261215" data-poster="img/yeti-video.jpg?v=20261215">▶ Ver vídeo</button><a class="boton rojo peq descargar" href="#">⬇ Descargar</a></div>
+        </div>
+      </article>
+
+      <article class="tarjeta mas">
+        <div class="ico">🎁</div>
+        <h3>Y vienen más</h3>
+        <p>Seguimos haciendo juegos nuevos. Te llegan solos con las actualizaciones de la app, sin pagar nada más.</p>
+      </article>
+    </div>
+  </section>
+
+  <section id="novedades">
+    <div class="titulo">
+      <span class="chapa">Novedades</span>
+      <h2>Lo último de TikJaleo</h2>
+      <p>Juegos nuevos y mejoras. Todo te llega solo dentro de la app.</p>
+    </div>
+    <div class="novedades">
+      <article class="nov">
+        <span class="tipo">🏔️ Muy pronto</span><time datetime="2026-12-15">15 de diciembre de 2026</time>
+        <h3>Llega La Gran Escalada</h3>
+        <p>El cuarto juego de TikJaleo: sube al elfo hasta la cima mientras tu público lo empuja o lo tira montaña abajo.</p>
+        <ul><li>Cámara libre en tercera persona</li><li>Ruleta de multiplicadores ×2, ×3 y ×5</li><li>Bolas de nieve gigantes, rayos y avalanchas</li></ul>
+      </article>
+      <article class="nov">
+        <span class="tipo">✨ Mejora</span><time datetime="2026-12-15">15 de diciembre de 2026</time>
+        <h3>Portadas nuevas para todos los juegos</h3>
+        <p>Los juegos estrenan carátula en la app, y los vídeos de esta web ahora están en HD para que veas cómo se juega de verdad.</p>
+      </article>
+      <article class="nov">
+        <span class="tipo">⬆ Actualización</span><time datetime="2026-12-14">14 de diciembre de 2026</time>
+        <h3>Más control sobre tus regalos</h3>
+        <ul><li>Añade cualquier regalo de TikTok desde el catálogo con un clic</li><li>Nueva sección para configurar el yeti</li><li>El apagón del árbol ahora se pone en segundos</li><li>Coloca los carteles del juego donde quieras</li></ul>
+      </article>
+      <article class="nov">
+        <span class="tipo">🎮 Juego nuevo</span><time datetime="2026-12-11">11 de diciembre de 2026</time>
+        <h3>La noche del yeti</h3>
+        <p>Un yeti gigante camina por el bosque destrozando cabañas. Tú lo derribas a bolazos en primera persona y tu público decide si le ayuda o te ayuda a ti.</p>
+      </article>
+    </div>
+  </section>
+
+  <section id="funciones">
+    <div class="titulo">
+      <span class="chapa">Todo incluido</span>
+      <h2>Lo que necesitas para un directo que engancha</h2>
+    </div>
+    <div class="funciones">
+      <div class="funcion"><div class="ico">🎁</div><h3>Regalos a tu gusto</h3><p>Elige qué hace cada regalo de TikTok y cuánto. Hay un catálogo para añadirlos con un clic.</p></div>
+      <div class="funcion"><div class="ico">🏆</div><h3>Contador de wins</h3><p>Ponte una meta para el directo (por ejemplo 10 wins) y que tu público te ayude a llegar.</p></div>
+      <div class="funcion"><div class="ico">🧪</div><h3>Modo prueba</h3><p>Simula regalos sin estar en directo para ensayar o para enseñárselo a tu comunidad.</p></div>
+      <div class="funcion"><div class="ico">🎥</div><h3>Gráficos y cámara</h3><p>Juegos en 3D con calidad gráfica ajustable a tu ordenador y cámara que puedes mover a tu gusto.</p></div>
+      <div class="funcion"><div class="ico">❤️</div><h3>Likes y follows</h3><p>No solo los regalos: los likes y los seguidores nuevos también pueden hacer cosas en el juego.</p></div>
+      <div class="funcion"><div class="ico">🔄</div><h3>Siempre al día</h3><p>Las mejoras y los juegos nuevos se descargan solos. No tienes que volver a instalar nada.</p></div>
+    </div>
+  </section>
 
   <section id="como">
     <div class="titulo">
       <span class="chapa">Cómo funciona</span>
-      <h2>Del instalador al directo en 3 pasos</h2>
+      <h2>Listo antes de empezar el directo</h2>
       <p>No necesitas saber de ordenadores. Si sabes hacer un directo, sabes usar TikJaleo.</p>
     </div>
     <div class="pasos">
@@ -246,93 +379,11 @@
     </div>
   </section>
 
-  <section id="juegos">
-    <div class="titulo">
-      <span class="chapa">Juegos</span>
-      <h2>Los regalos mandan</h2>
-      <p>Todos los juegos van incluidos en tu suscripción. Tú eliges qué hace cada regalo y cuánto.</p>
-    </div>
-    <div class="portadas">
-      <a href="#j-arbol"><img src="img/portada-arbol.jpg" alt="Decora el árbol" loading="lazy"></a>
-      <a href="#j-escalada"><img src="img/portada-escalada.jpg" alt="La Gran Escalada" loading="lazy"><span class="etq">¡MUY PRONTO!</span></a>
-      <!-- BATALLA OCULTA hasta tener su portada: <a href="#j-batalla"><img src="img/portada-batalla.jpg" alt="Batalla de muñecos" loading="lazy"></a> -->
-      <a href="#j-yeti"><img src="img/portada-yeti.jpg" alt="La noche del yeti" loading="lazy"></a>
-    </div>
-    <div class="juego" id="j-arbol">
-      <video src="img/juego.mp4?v=20261215" poster="img/juego.jpg?v=20261215" autoplay muted loop playsinline preload="none" aria-label="Vídeo del juego Decora el árbol: el público cuelga bolas, llega un apagón y un gato tira las bolas"></video>
-      <div>
-        <span class="chapa">🎄 Navidad</span>
-        <h3>Decora el árbol</h3>
-        <p>Paséate por el salón y cuelga bolas en el árbol mientras tu público te ayuda… o te lo pone muy difícil. Cuando el árbol está completo empieza la cuenta atrás: si nadie lo sabotea, ¡victoria y +1 win!</p>
-        <div class="regalos">
-          <div class="ayuda"><h4>💚 Regalos que ayudan</h4><ul><li>Cuelgan bolas y luces</li><li>Encogen el árbol</li><li>Papá Noel lo llena de adornos</li></ul></div>
-          <div class="sabo"><h4>💥 Regalos que sabotean</h4><ul><li>Apagón: se va la luz</li><li>Un gato o un ladrón se llevan las bolas</li><li>El árbol crece… o acaba en el suelo</li></ul></div>
-        </div>
-      </div>
-    </div>
-
-    <div class="juego esc" id="j-escalada">
-      <video src="img/escalada.mp4?v=20261215" poster="img/escalada-video.jpg?v=20261215" autoplay muted loop playsinline preload="none" aria-label="Vídeo de La Gran Escalada: el elfo sube la montaña con globos y una bola de nieve lo tira hacia atrás"></video>
-      <div>
-        <span class="chapa nuevo">🏔️ ¡Muy pronto!</span>
-        <h3>La Gran Escalada</h3>
-        <p>Un elfo tiene que subir una montaña nevada hasta la cima. Tu público decide: unos regalos lo empujan hacia arriba con globos o un cohete, y otros le lanzan bolas de nieve, rayos y avalanchas que lo mandan para abajo… incluso por debajo de la salida. Si aguanta en la cima, ¡+1 win!</p>
-        <div class="regalos">
-          <div class="ayuda"><h4>💚 Regalos que ayudan</h4><ul><li>Globos y cohete para subir</li><li>Escudo contra las bolas</li><li>Ruleta de impulso</li></ul></div>
-          <div class="sabo"><h4>💥 Regalos que sabotean</h4><ul><li>Bolas de nieve gigantes</li><li>Rayos y avalanchas</li><li>Congelar al elfo</li></ul></div>
-        </div>
-      </div>
-    </div>
-
-    <!-- BATALLA OCULTA hasta tener su portada (quitar el style para volver a mostrarla) -->
-    <div class="juego alt" id="j-batalla" style="display:none">
-      <video data-src="img/batalla.mp4" poster="" muted loop playsinline preload="none" aria-label="Vídeo de Batalla de muñecos: los regalos lanzan bolas y una avalancha tumba al muñeco azul"></video>
-      <div>
-        <span class="chapa">⛄ Por equipos</span>
-        <h3>Batalla de muñecos</h3>
-        <p>Equipo rojo contra equipo azul. Cada regalo es de un equipo: lanza bolas de nieve al rival, repara su muñeco o suelta una avalancha. El muñeco que se derrumba pierde y el otro equipo suma un punto.</p>
-        <div class="regalos">
-          <div class="rojo-eq"><h4>🔴 Equipo rojo</h4><ul><li>Bolas de nieve al muñeco azul</li><li>Reparar y escudo de hielo</li><li>Avalancha</li></ul></div>
-          <div class="azul-eq"><h4>🔵 Equipo azul</h4><ul><li>Bolas de nieve al muñeco rojo</li><li>Reparar y escudo de hielo</li><li>Avalancha</li></ul></div>
-        </div>
-      </div>
-    </div>
-
-    <div class="juego" id="j-yeti">
-      <video src="img/yeti.mp4?v=20261215" poster="img/yeti-video.jpg?v=20261215" autoplay muted loop playsinline preload="none" aria-label="Vídeo de La noche del yeti: el público le tira bolas, lo cura y una avalancha lo derriba"></video>
-      <div>
-        <span class="chapa">👹 Acción</span>
-        <h3>La noche del yeti</h3>
-        <p>Un yeti gigante arrasa las cabañas del bosque. Tú le tiras bolas de nieve en primera persona para derribarlo. Cuando cae tiene 30 segundos de agonía: si nadie lo cura, +1 win y sale otro más fuerte. Si destroza todas las cabañas, gana él.</p>
-        <div class="regalos">
-          <div class="ayuda"><h4>💚 Héroes</h4><ul><li>Lanzan bolas por ti</li><li>Bolas gigantes</li><li>Avalanchas</li></ul></div>
-          <div class="sabo"><h4>💥 Villanos</h4><ul><li>Curan al yeti</li><li>Le ponen armadura</li><li>Lo levantan furioso</li></ul></div>
-        </div>
-      </div>
-    </div>
-    <p class="pronto">🎁 <b>Vienen más juegos</b> y se añaden a tu suscripción sin pagar nada más.</p>
-  </section>
-
-  <section id="funciones">
-    <div class="titulo">
-      <span class="chapa">Todo incluido</span>
-      <h2>Hecho para streamers</h2>
-    </div>
-    <div class="funciones">
-      <div class="funcion"><div class="ico">🎁</div><h3>Regalos a tu gusto</h3><p>Elige qué hace cada regalo de TikTok y cuántas monedas cuesta. Hay un catálogo para añadirlos con un clic.</p></div>
-      <div class="funcion"><div class="ico">🏆</div><h3>Contador de wins</h3><p>Ponte una meta para el directo (por ejemplo 10 wins) y que tu público te ayude a llegar.</p></div>
-      <div class="funcion"><div class="ico">🧪</div><h3>Modo prueba</h3><p>Simula regalos sin estar en directo para ensayar o para enseñárselo a tu comunidad.</p></div>
-      <div class="funcion"><div class="ico">🔊</div><h3>Sonidos y efectos</h3><p>Cada acción tiene su sonido y su animación para que el directo se oiga y se vea con ganas.</p></div>
-      <div class="funcion"><div class="ico">🏷️</div><h3>Tu marca</h3><p>Pon tu nombre en el juego para que quien entre a tu directo sepa dónde está.</p></div>
-      <div class="funcion"><div class="ico">🔄</div><h3>Siempre al día</h3><p>Las mejoras y los juegos nuevos se descargan solos. No tienes que volver a instalar nada.</p></div>
-    </div>
-  </section>
-
   <section id="precios">
     <div class="titulo">
       <span class="chapa">Precios</span>
-      <h2>Elige tu plan</h2>
-      <p>Todos los juegos incluidos. Cancela cuando quieras.</p>
+      <h2>Todos los juegos, elige tu plan</h2>
+      <p>Acceso completo a todo. Cancela cuando quieras.</p>
     </div>
     <div class="precios">
       <div class="plan">
@@ -355,7 +406,7 @@
   <section id="preguntas">
     <div class="titulo">
       <span class="chapa">Preguntas</span>
-      <h2>Preguntas frecuentes</h2>
+      <h2>Resolvemos tus dudas</h2>
     </div>
     <div class="faq">
       <details><summary>¿Qué necesito para usar TikJaleo?</summary><p>Un ordenador con Windows 10 u 11 y poder hacer directos en TikTok con TikTok LIVE Studio u OBS.</p></details>
@@ -369,7 +420,7 @@
   </section>
 
   <div class="final">
-    <h2>Monta el jaleo en tu próximo directo</h2>
+    <h2>¿Listo para tu próximo directo?</h2>
     <p>Descárgalo gratis, crea tu cuenta y elige tu plan cuando quieras empezar.</p>
     <a class="boton oro descargar" href="#">⬇ Descargar TikJaleo para Windows</a>
   </div>
@@ -382,10 +433,21 @@
   <p>© 2026 TikJaleo</p>
 </footer>
 
+<div id="visor" role="dialog" aria-label="Vídeo del juego"><button aria-label="Cerrar">✕</button><video controls playsinline muted loop></video></div>
+
 <script>
   // Enlace fijo a la última versión publicada en GitHub (no hay que cambiarlo al publicar actualizaciones)
   var DESCARGA = 'https://github.com/jesusguzmanvalero4-sketch/tikjaleo/releases/latest/download/TikJaleo-Setup.exe';
   document.querySelectorAll('.descargar').forEach(function (a) { a.href = DESCARGA; });
+  // ventana con el vídeo de cada juego
+  var visor = document.getElementById('visor'), vv = visor.querySelector('video');
+  document.querySelectorAll('.ver-video').forEach(function (b) {
+    b.onclick = function () { vv.poster = b.dataset.poster; vv.src = b.dataset.video; visor.classList.add('abierto'); vv.play().catch(function () {}); };
+  });
+  function cerrar() { visor.classList.remove('abierto'); vv.pause(); vv.removeAttribute('src'); vv.load(); }
+  visor.querySelector('button').onclick = cerrar;
+  visor.onclick = function (e) { if (e.target === visor) cerrar(); };
+  addEventListener('keydown', function (e) { if (e.key === 'Escape' && visor.classList.contains('abierto')) cerrar(); });
 </script>
 </body>
 </html>
