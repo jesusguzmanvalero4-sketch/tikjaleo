@@ -6,7 +6,7 @@
 <title>TikJaleo · Juegos interactivos para tus directos de TikTok</title>
 <meta name="description" content="Juegos para tus directos de TikTok que tu público controla con regalos. Descarga TikJaleo para Windows y monta el jaleo en 5 minutos.">
 <meta property="og:title" content="TikJaleo · Juegos para tus directos de TikTok">
-<meta property="og:description" content="Tres juegos para tus directos que tu público controla con regalos: Decora el árbol, Batalla de muñecos y La noche del yeti. Para TikTok LIVE Studio y OBS.">
+<meta property="og:description" content="Juegos para tus directos que tu público controla con regalos: Decora el árbol y La noche del yeti, y muy pronto La Gran Escalada. Para TikTok LIVE Studio y OBS.">
 <meta property="og:image" content="https://tikjaleo.com/img/juego.jpg">
 <link rel="canonical" href="https://tikjaleo.com/">
 <meta property="og:url" content="https://tikjaleo.com/">
@@ -112,7 +112,7 @@
   .juego.esc{background:linear-gradient(135deg,rgba(255,165,40,.16),rgba(80,140,230,.12))}
   .chapa.nuevo{background:linear-gradient(#ffdf4a,#ff9d1a);color:#4a1800;border-color:#fff3}
   /* Portadas */
-  .portadas{display:grid;grid-template-columns:repeat(4,1fr);gap:18px;margin:0 0 34px}
+  .portadas{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin:0 0 34px}
   .portadas a{position:relative;display:block;border-radius:18px;overflow:hidden;border:1px solid var(--borde);box-shadow:0 14px 34px rgba(0,0,0,.5);transition:transform .2s,box-shadow .2s}
   .portadas a:hover{transform:translateY(-4px) scale(1.02);box-shadow:0 20px 44px rgba(0,0,0,.6)}
   .portadas img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover}
@@ -168,7 +168,7 @@
     .pasos,.funciones{grid-template-columns:1fr}
     .juego{grid-template-columns:1fr;padding:24px}
     .juego video{max-width:300px;margin:0 auto} .juego img{width:100%}
-    .portadas{grid-template-columns:1fr 1fr;gap:12px}
+    .portadas{grid-template-columns:repeat(3,1fr);gap:8px}
     .portadas .etq{top:5px;right:5px;font-size:.55em;padding:2px 7px;border-width:1px}
     .regalos{grid-template-columns:1fr}
     .precios{grid-template-columns:1fr}
@@ -183,7 +183,7 @@
 </head>
 <body id="inicio">
 
-<div class="aviso">❄️ <b>Nuevo:</b> «La noche del yeti» y «Batalla de muñecos» se unen a «Decora el árbol»</div>
+<div class="aviso">❄️ <b>Nuevo:</b> «La noche del yeti» se une a «Decora el árbol», y muy pronto llega «La Gran Escalada»</div>
 
 <header>
   <div class="ancho barra">
@@ -204,7 +204,7 @@
     <div>
       <span class="chapa">⚡ Juegos interactivos para TikTok LIVE</span>
       <h1>Tu público <em>manda</em> en tu directo</h1>
-      <p class="sub">Juegos en 3D para TikTok LIVE donde cada regalo hace algo: unos te ayudan, otros te sabotean. Decora el árbol, gana la batalla de muñecos o derriba al yeti. Más jaleo, más regalos y un directo que nadie quiere perderse.</p>
+      <p class="sub">Juegos en 3D para TikTok LIVE donde cada regalo hace algo: unos te ayudan, otros te sabotean. Decora el árbol, derriba al yeti o sube la montaña. Más jaleo, más regalos y un directo que nadie quiere perderse.</p>
       <div class="acciones">
         <a class="boton rojo descargar" href="#">⬇ Descargar para Windows</a>
         <a class="boton linea" href="#precios">Ver precios</a>
@@ -255,7 +255,7 @@
     <div class="portadas">
       <a href="#j-arbol"><img src="img/portada-arbol.jpg" alt="Decora el árbol" loading="lazy"></a>
       <a href="#j-escalada"><img src="img/portada-escalada.jpg" alt="La Gran Escalada" loading="lazy"><span class="etq">¡MUY PRONTO!</span></a>
-      <a href="#j-batalla"><img src="img/portada-batalla.jpg" alt="Batalla de muñecos" loading="lazy"></a>
+      <!-- BATALLA OCULTA hasta tener su portada: <a href="#j-batalla"><img src="img/portada-batalla.jpg" alt="Batalla de muñecos" loading="lazy"></a> -->
       <a href="#j-yeti"><img src="img/portada-yeti.jpg" alt="La noche del yeti" loading="lazy"></a>
     </div>
     <div class="juego" id="j-arbol">
@@ -284,8 +284,9 @@
       </div>
     </div>
 
-    <div class="juego alt" id="j-batalla">
-      <video src="img/batalla.mp4" poster="img/batalla-video.jpg" autoplay muted loop playsinline preload="none" aria-label="Vídeo de Batalla de muñecos: los regalos lanzan bolas y una avalancha tumba al muñeco azul"></video>
+    <!-- BATALLA OCULTA hasta tener su portada (quitar el style para volver a mostrarla) -->
+    <div class="juego alt" id="j-batalla" style="display:none">
+      <video data-src="img/batalla.mp4" poster="" muted loop playsinline preload="none" aria-label="Vídeo de Batalla de muñecos: los regalos lanzan bolas y una avalancha tumba al muñeco azul"></video>
       <div>
         <span class="chapa">⛄ Por equipos</span>
         <h3>Batalla de muñecos</h3>
@@ -361,7 +362,7 @@
       <details><summary>Windows dice «Windows protegió tu PC». ¿Es normal?</summary><p>Sí. Sale con los programas nuevos. Pulsa <b>Más información</b> y luego <b>Ejecutar de todas formas</b>.</p></details>
       <details><summary>¿Cómo pongo el juego en mi directo?</summary><p>En la app pulsa <b>Jugar</b>. Después, en TikTok LIVE Studio o en OBS, añade una fuente de <b>Captura de ventana</b> y elige la ventana del juego. La ventana ya es vertical, perfecta para TikTok.</p></details>
       <details><summary>¿Cómo se suscribe uno?</summary><p>Pulsa <b>Suscribirme</b> aquí en la web (también desde el móvil) o dentro de la app. Creas tu cuenta con tu email, pagas en una página segura de Stripe (tarjeta, Apple Pay o Google Pay) y la app se desbloquea sola en unos segundos.</p></details>
-      <details><summary>¿Qué juegos tiene?</summary><p>Ahora mismo tres: <b>Decora el árbol</b>, <b>Batalla de muñecos</b> y <b>La noche del yeti</b>, y muy pronto llega <b>La Gran Escalada</b>. Todos van incluidos y los que vayan saliendo llegan solos.</p></details>
+      <details><summary>¿Qué juegos tiene?</summary><p>Ahora mismo <b>Decora el árbol</b> y <b>La noche del yeti</b>, y muy pronto llega <b>La Gran Escalada</b>. Todos van incluidos y los que vayan saliendo llegan solos.</p></details>
       <details><summary>¿Hay permanencia?</summary><p>No. Puedes cancelar cuando quieras desde el enlace que viene en los correos de pago que te envía Stripe.</p></details>
       <details><summary>¿Los juegos nuevos se pagan aparte?</summary><p>No. Todos los juegos que vayan saliendo están incluidos en tu suscripción y llegan solos con las actualizaciones.</p></details>
     </div>
