@@ -1,0 +1,2871 @@
+// =====================================================================
+//  LA GRAN ESCALADA — juego para TikTok LIVE
+//  Un escalador sube por el camino que rodea una montaña gigante hasta la cima.
+//  Los ayudantes le suben con sus regalos (pasos, cohete, globos…) y los
+//  saboteadores le tiran montaña abajo (resbalón, bola de nieve, avalancha, rayo…).
+//  Si llega a la cima y aguanta arriba la cuenta atrás, el streamer suma una win.
+// =====================================================================
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { Sky } from 'three/addons/objects/Sky.js';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { Sonidos } from '/juego/sonidos.js'; import { crearEditorOverlays } from '/juego/mover.js';
+
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => [...document.querySelectorAll(s)];
+const rand = (a, b) => a + Math.random() * (b - a);
+const elegir = (arr) => arr[Math.floor(Math.random() * arr.length)];
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const suave = (a, b, t) => { const k = clamp((t - a) / (b - a), 0, 1); return k * k * (3 - 2 * k); };
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// ---------------------------------------------------------------------
+//  Configuración (se edita en la app: Configurar · La Gran Escalada)
+// ---------------------------------------------------------------------
+const POR_DEFECTO = {
+  meta: 1000,            // metros hasta la cima
+  aguantar: 30,          // segundos que hay que aguantar arriba para ganar
+  reinicio_segundos: 8,
+  wins: 0,
+  meta_wins: 10,
+  record: 0,
+  regalos: {
+    'Rose':         { accion: 'subir', cantidad: 5, nombre: 'Rosa', emoji: '🌹', valor: 1, img: 'rose' },
+    'GG':           { accion: 'bajar', cantidad: 5, nombre: 'GG', emoji: '💬', valor: 1, img: 'gg' },
+    'Ice cream':    { accion: 'subir', cantidad: 25, nombre: 'Helado grande', emoji: '🍦', valor: 5, img: 'ice-cream' },
+    'Finger Heart': { accion: 'bajar', cantidad: 25, nombre: 'Corazón', emoji: '🫰', valor: 5, img: 'finger-heart' },
+    'Rosa':         { accion: 'escudo', cantidad: 15, nombre: 'Ramo de rosas', emoji: '💐', valor: 10, img: 'rosa' },
+    'Hi bear':      { accion: 'bola', cantidad: 60, nombre: 'Osito hola', emoji: '🧸', valor: 10, img: 'hi-bear' },
+    'Perfume':      { accion: 'ruleta', cantidad: 20, nombre: 'Perfume', emoji: '🧴', valor: 20, img: 'perfume' },
+    'Summer Sun':   { accion: 'congelar', cantidad: 8, nombre: 'Sol de verano', emoji: '☀️', valor: 20, img: 'summer-sun' },
+    'Capybara':     { accion: 'globo', cantidad: 120, nombre: 'Capibara', emoji: '🦫', valor: 30, img: 'capybara' },
+    'Doughnut':     { accion: 'rayo', cantidad: 120, nombre: 'Donut', emoji: '🍩', valor: 30, img: 'doughnut' },
+    'Hand Hearts':  { accion: 'cohete', cantidad: 300, nombre: 'Manos corazón', emoji: '🫶', valor: 100, img: 'hand-hearts' },
+    'Confetti':     { accion: 'avalancha', cantidad: 300, nombre: 'Confeti', emoji: '🎊', valor: 100, img: 'confetti' },
+    'Galaxy':       { accion: 'cohete', cantidad: 1000, nombre: 'Galaxia', emoji: '🌌', valor: 1000, img: 'galaxy' },
+    'Disco ball':   { accion: 'avalancha', cantidad: 1000, nombre: 'Bola de discoteca', emoji: '🪩', valor: 1000, img: 'disco-ball' },
+    'Bunny DJ':     { accion: 'win_mas', cantidad: 1, nombre: 'Conejo DJ', emoji: '🐰', valor: 1200, img: 'bunny-dj' },
+    'Epic GG':      { accion: 'win_menos', cantidad: 1, nombre: 'GG épico', emoji: '💥', valor: 1200, img: 'epic-gg' },
+  },
+};
+// bando: 'ayuda' sube al escalador, 'sabotaje' lo baja
+const fmt = (n) => Math.round(n).toLocaleString('es-ES');
+const ACCIONES = {
+  subir:     { bando: 'ayuda', texto: (u, n) => `🥾 ${u} le sube ${fmt(n)} m`, efecto: (c) => `Sube ${fmt(c)} m` },
+  globo:     { bando: 'ayuda', texto: (u, n) => `🎈 ¡GLOBOS DE ${u}! +${fmt(n)} m`, efecto: (c) => `Globos +${fmt(c)} m` },
+  cohete:    { bando: 'ayuda', texto: (u, n) => `🚀 ¡COHETE DE ${u}! +${fmt(n)} m`, efecto: (c) => `Cohete +${fmt(c)} m` },
+  escudo:    { bando: 'ayuda', texto: (u, n) => `🛡️ ${u} le protege ${n} s`, efecto: (c) => `Escudo ${c} s` },
+  ruleta:    { bando: 'ayuda', texto: (u) => `🎡 ${u} gira la ruleta`, efecto: (c) => `Ruleta ×2-×10 ${c} s` },
+  win_mas:   { bando: 'ayuda', texto: (u, n) => `🏆 ${u} sumó ${n === 1 ? 'una win' : n + ' wins'}`, efecto: (c) => c === 1 ? '+1 win' : `+${c} wins` },
+  bajar:     { bando: 'sabotaje', texto: (u, n) => `🍌 ${u} le hace resbalar −${fmt(n)} m`, efecto: (c) => `Baja ${fmt(c)} m` },
+  bola:      { bando: 'sabotaje', texto: (u, n) => `☃️ ¡BOLA DE NIEVE DE ${u}! −${fmt(n)} m`, efecto: (c) => `Bola −${fmt(c)} m` },
+  rayo:      { bando: 'sabotaje', texto: (u, n) => `⚡ ¡RAYO DE ${u}! −${fmt(n)} m`, efecto: (c) => `Rayo −${fmt(c)} m` },
+  avalancha: { bando: 'sabotaje', texto: (u, n) => `🏔️ ¡AVALANCHA DE ${u}! −${fmt(n)} m`, efecto: (c) => `Avalancha −${fmt(c)} m` },
+  congelar:  { bando: 'sabotaje', texto: (u, n) => `🧊 ${u} le congela ${n} s`, efecto: (c) => `Congela ${c} s` },
+  win_menos: { bando: 'sabotaje', texto: (u, n) => `💔 ${u} quitó ${n === 1 ? 'una win' : n + ' wins'}`, efecto: (c) => c === 1 ? '−1 win' : `−${c} wins` },
+};
+const CLASE = { ayuda: 'azul', sabotaje: 'rojo' };
+let CFG = { calidad: 'auto', sonido: { volumen: 0.7 }, escalada: structuredClone(POR_DEFECTO) };
+const E = () => CFG.escalada;
+function aplicarConfig(c) {
+  const e = c.escalada || {};
+  CFG = { ...c, escalada: { ...POR_DEFECTO, ...e, regalos: e.regalos || POR_DEFECTO.regalos } };
+  sonidos.configurar(CFG);
+  pintarWins();
+  pintarAltura();
+  pintarLeyenda(); editorOverlays?.aplicar(c.overlays?.escalada);
+  aplicarCalidad();
+  if ($('#m-hud')) { aplicarVisibles(); if (menuAbierto()) pintarMenu(); }
+}
+
+// ---------------------------------------------------------------------
+//  Sonidos (generados por código)
+// ---------------------------------------------------------------------
+class SonidosEscalada extends Sonidos {
+  paso(k = 1) { this.ruido(0.09, { vol: 0.05 * k, filtro: 'bandpass', freq: 1300 + Math.random() * 500, q: 1.4 }); }
+  subir() { [523, 659, 784].forEach((f, i) => this.tono(f, 0.14, { tipo: 'triangle', vol: 0.06, cuando: i * 0.05 })); }
+  resbalon() { this.tono(700, 0.45, { tipo: 'sawtooth', vol: 0.05, hasta: 160 }); this.ruido(0.5, { vol: 0.18, filtro: 'bandpass', freq: 1800, hasta: 500 }); }
+  golpe(f = 1) { this.ruido(0.25, { vol: 0.4 * f, filtro: 'lowpass', freq: 900, hasta: 120 }); this.tono(120, 0.25, { vol: 0.35 * f, hasta: 45 }); }
+  cohete() { this.ruido(2.6, { vol: 0.35, filtro: 'lowpass', freq: 500, hasta: 2400, q: 0.8 }); this.tono(90, 2.4, { tipo: 'sawtooth', vol: 0.08, hasta: 240 }); }
+  globo() { [392, 523, 659, 784, 1046].forEach((f, i) => this.tono(f, 0.25, { tipo: 'sine', vol: 0.07, cuando: i * 0.09 })); }
+  pop() { this.ruido(0.06, { vol: 0.25, filtro: 'highpass', freq: 1500 }); }
+  escudo() { this.tono(600, 0.5, { tipo: 'triangle', vol: 0.12, hasta: 1500 }); this.tono(900, 0.6, { tipo: 'sine', vol: 0.08, cuando: 0.05, hasta: 2200 }); }
+  bloqueo() { this.tono(1400, 0.3, { tipo: 'triangle', vol: 0.1, hasta: 2600 }); this.ruido(0.12, { vol: 0.12, filtro: 'highpass', freq: 3500 }); }
+  hielo() { for (let i = 0; i < 6; i++) this.tono(1800 + Math.random() * 2200, 0.14, { tipo: 'triangle', vol: 0.06, cuando: i * 0.035 }); this.ruido(0.2, { vol: 0.15, filtro: 'highpass', freq: 3000 }); }
+  rayo() { this.ruido(0.25, { vol: 0.9, filtro: 'highpass', freq: 900 }); this.ruido(2.2, { vol: 0.75, filtro: 'lowpass', freq: 380, hasta: 40, cuando: 0.12 }); this.tono(55, 1.6, { vol: 0.5, hasta: 28, cuando: 0.12 }); }
+  bola() { this.ruido(1.4, { vol: 0.5, filtro: 'lowpass', freq: 260, hasta: 700 }); this.tono(70, 1.2, { vol: 0.3, hasta: 50 }); }
+  avalancha() { this.ruido(3.2, { vol: 0.8, filtro: 'lowpass', freq: 220, hasta: 900 }); this.tono(45, 3, { vol: 0.45, hasta: 30 }); }
+  ruleta() { for (let i = 0; i < 16; i++) this.tono(900 + (i % 2) * 200, 0.04, { tipo: 'square', vol: 0.04, cuando: i * (0.05 + i * 0.012) }); }
+  premio() { [523, 659, 784, 1046, 1318].forEach((f, i) => this.tono(f, 0.3, { tipo: 'triangle', vol: 0.09, cuando: i * 0.07 })); }
+  tic(final) {
+    if (final) { this.tono(110, 0.28, { vol: 0.5, hasta: 55 }); this.tono(1320, 0.08, { tipo: 'square', vol: 0.05 }); }
+    else this.tono(1050, 0.06, { tipo: 'square', vol: 0.045 });
+  }
+  victoria() { [523, 659, 784, 1046, 784, 1046, 1568].forEach((f, i) => this.tono(f, 0.35, { tipo: 'triangle', vol: 0.11, cuando: i * 0.12 })); }
+  fuegos() { this.ruido(0.5, { vol: 0.3, filtro: 'bandpass', freq: 2500, hasta: 400 }); }
+  punto() { [523, 659, 784, 1046].forEach((f, i) => this.tono(f, 0.25, { tipo: 'square', vol: 0.06, cuando: i * 0.09 })); }
+  viento(k = 1) { this.ruido(2.5, { vol: 0.05 * k, filtro: 'bandpass', freq: 400, hasta: 900, q: 0.7 }); }
+}
+const sonidos = new SonidosEscalada();
+
+// ---------------------------------------------------------------------
+//  Escena
+// ---------------------------------------------------------------------
+const canvas = $('#escena');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.62;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+const scene = new THREE.Scene();
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.45;
+scene.fog = new THREE.FogExp2(0xbfe4ff, 0.00035);
+
+const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 9000);
+
+// cielo de dibujos: azul intenso arriba, turquesa y un horizonte cálido (más violeta cuanto más alto)
+const cielo = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 24), new THREE.ShaderMaterial({
+  side: THREE.BackSide, depthWrite: false, fog: false, toneMapped: false,
+  uniforms: { sunPosition: { value: new THREE.Vector3(0, 1, 0) }, rayleigh: { value: 0 }, uAlto: { value: 0 } },
+  vertexShader: `varying vec3 vD; void main(){ vD = normalize(position); vec4 p = projectionMatrix * modelViewMatrix * vec4(position,1.0); gl_Position = p.xyww; }`,
+  fragmentShader: `
+    uniform vec3 sunPosition; uniform float uAlto; varying vec3 vD;
+    void main(){
+      float h = clamp(vD.y, -0.2, 1.0);
+      vec3 arriba = mix(vec3(0.12, 0.45, 1.0), vec3(0.32, 0.2, 0.85), uAlto);
+      vec3 medio = mix(vec3(0.38, 0.78, 1.0), vec3(0.55, 0.55, 1.0), uAlto);
+      vec3 horiz = mix(vec3(1.0, 0.86, 0.7), vec3(1.0, 0.62, 0.72), uAlto);
+      vec3 c = mix(horiz, medio, smoothstep(-0.02, 0.18, h));
+      c = mix(c, arriba, smoothstep(0.18, 0.75, h));
+      float s = max(0.0, dot(normalize(vD), normalize(sunPosition)));
+      c += vec3(1.0, 0.85, 0.55) * (pow(s, 6.0) * 0.35 + pow(s, 900.0) * 3.0);
+      gl_FragColor = vec4(c, 1.0);
+    }`,
+}));
+cielo.scale.setScalar(8000);
+cielo.frustumCulled = false;
+scene.add(cielo);
+const uCielo = cielo.material.uniforms;
+const dirSol = new THREE.Vector3();
+
+const sol = new THREE.DirectionalLight(0xfff0d8, 2.6);
+sol.castShadow = true;
+sol.shadow.mapSize.setScalar(2048);
+Object.assign(sol.shadow.camera, { left: -26, right: 26, top: 26, bottom: -26, near: 1, far: 260 });
+sol.shadow.bias = -0.0004; sol.shadow.normalBias = 0.04;
+scene.add(sol, sol.target);
+const cielito = new THREE.HemisphereLight(0xb8e2ff, 0x8fb0e8, 1.0);
+scene.add(cielito);
+
+// ---------- ruido ----------
+function hash3(x, y, z) {
+  let h = (x * 374761393 + y * 668265263 + z * 2147483647) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+}
+function ruido(x, y, z) {
+  const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z);
+  const xf = x - xi, yf = y - yi, zf = z - zi;
+  const s = (t) => t * t * (3 - 2 * t);
+  const u = s(xf), v = s(yf), w = s(zf);
+  const l = (a, b, t) => a + (b - a) * t;
+  const c = (dx, dy, dz) => hash3(xi + dx, yi + dy, zi + dz);
+  return l(l(l(c(0, 0, 0), c(1, 0, 0), u), l(c(0, 1, 0), c(1, 1, 0), u), v),
+           l(l(c(0, 0, 1), c(1, 0, 1), u), l(c(0, 1, 1), c(1, 1, 1), u), v), w) * 2 - 1;
+}
+const fbm = (x, y, z, oct = 4) => { let a = 0, f = 1, amp = 0.5; for (let i = 0; i < oct; i++) { a += amp * ruido(x * f, y * f, z * f); f *= 2.03; amp *= 0.5; } return a; };
+const crestas = (x, y, z, oct = 4) => { let a = 0, f = 1, amp = 0.5; for (let i = 0; i < oct; i++) { a += amp * (1 - Math.abs(ruido(x * f, y * f, z * f))); f *= 2.1; amp *= 0.5; } return a; };
+let semillaR = 7;
+const aleatorio = () => { semillaR = (semillaR * 16807) % 2147483647; return (semillaR - 1) / 2147483646; };
+
+// ---------- nieve que brilla con destellos ----------
+function nieveBrillante(mat, fuerza = 1.4) {
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vMundo;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvMundo = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying vec3 vMundo;
+        float hs(vec3 p){ p = fract(p * 0.3183099 + vec3(0.71, 0.113, 0.419)); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }`)
+      .replace('#include <dithering_fragment>', `#include <dithering_fragment>
+        float semilla = hs(floor(vMundo * 26.0));
+        vec3 vista = normalize(cameraPosition - vMundo);
+        float cerca = 1.0 - smoothstep(6.0, 40.0, length(cameraPosition - vMundo));
+        float destello = step(0.982, semilla) * pow(max(0.0, sin(dot(vista, vec3(semilla * 40.0, semilla * 23.0, semilla * 57.0)) * 3.0)), 24.0);
+        gl_FragColor.rgb += vec3(1.0, 0.95, 0.9) * destello * ${fuerza.toFixed(2)} * cerca;`);
+  };
+  return mat;
+}
+
+// =====================================================================
+//  EL SENDERO: un camino recto y empinado que sube por una cresta nevada
+//  hasta la cima, que se ve siempre al fondo. 1 unidad = 1 metro.
+//  El camino va desde el campamento (z = 0) hacia -Z, subiendo.
+// =====================================================================
+const LARGO = 640, ALTO = 240;          // largo en planta y altura de la cima
+const ANCHO_CAMINO = 6;                 // ancho total del sendero
+const SEMI = ANCHO_CAMINO * 0.5;
+const yCaminoT = (t) => ALTO * (0.5 * t + 0.5 * t * t); // suave abajo, más empinado arriba
+const CAMINO = { t: [], d: [], total: 0 };
+// por debajo de la salida (metros negativos) el sendero sigue un llano y luego baja por una cuesta muy larga,
+// tan empinada como el principio de la subida, para que le puedan tirar montaña abajo sin llegar nunca al final
+const Z_FONDO = 1740, PEND_BAJO = 0.15;
+const DIST_MIN = -(Z_FONDO - 60);
+const yBajo = (z) => { const u = Math.max(0, z - 30); return -(u < 50 ? PEND_BAJO * u * u / 100 : PEND_BAJO * (u - 25)); };
+// CUESTA INFINITA: a partir de Z_REP la cuesta (relieve, árboles, postes…) se repite cada REP metros.
+// Cuando el escalador baja más de la cuenta se le devuelve un tramo REP más arriba (que es idéntico)
+// y se apunta en vueltasBajo: no se nota y el ordenador pinta lo mismo de siempre.
+const Z_REP = 300, REP = 640, MARGEN_REP = 450;
+const Z_SALTO_BAJA = Z_REP + REP + MARGEN_REP, Z_SALTO_SUBE = Z_REP + MARGEN_REP;
+let vueltasBajo = 0;
+const yLin = (z) => -PEND_BAJO * (z - 55); // la cuesta recta (igual que yBajo más abajo del llano)
+// ruido que se repite cada REP sin cortes (fundido entre dos trozos)
+function ruidoPer(fn, z) {
+  if (z <= Z_REP) return fn(z);
+  const s = (z - Z_REP) % REP, w = s / REP;
+  return fn(Z_REP + s) * (1 - w) + fn(Z_REP + s - REP) * w;
+}
+// copia lo que hay en el primer tramo que se repite al resto de la cuesta
+function repetirCuesta(cosas, zDe, mover) {
+  const fuera = cosas.filter((c) => zDe(c) < Z_REP + REP);
+  const molde = fuera.filter((c) => zDe(c) >= Z_REP);
+  for (let n = 1; Z_REP + n * REP < Z_FONDO + 60; n++) {
+    for (const c of molde) if (zDe(c) + n * REP <= Z_FONDO + 60) fuera.push(mover(c, n * REP, -PEND_BAJO * n * REP));
+  }
+  return fuera;
+}
+const moverCosa = (c, dz, dy) => ({ ...c, z: c.z + dz, y: c.y + dy });
+const moverVec = (v, dz, dy) => v.clone().add(new THREE.Vector3(0, dy, dz));
+// el mar de nubes queda siempre por debajo de donde estés (en la cuesta de abajo, baja contigo)
+const baseNubes = (z) => (z > 0 ? yBajo(z) : 0);
+{
+  const N = 3000;
+  let d = 0, py = 0, pz = 0;
+  for (let i = 0; i <= N; i++) {
+    const t = i / N, y = yCaminoT(t), z = -t * LARGO;
+    if (i) d += Math.hypot(y - py, z - pz);
+    CAMINO.t.push(t); CAMINO.d.push(d); py = y; pz = z;
+  }
+  CAMINO.total = d;
+}
+function buscarIndice(lista, v) {
+  let lo = 0, hi = lista.length - 1;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (lista[m] <= v) lo = m; else hi = m; }
+  return lo;
+}
+function caminoEn(dist, out = {}) {
+  if (dist < 0) { const z = -Math.max(dist, DIST_MIN - 20); out.t = -z / LARGO; out.x = 0; out.y = yBajo(z); out.z = z; return out; }
+  const d = Math.min(dist, CAMINO.total);
+  const i = Math.min(CAMINO.d.length - 2, buscarIndice(CAMINO.d, d));
+  const k = (d - CAMINO.d[i]) / Math.max(1e-6, CAMINO.d[i + 1] - CAMINO.d[i]);
+  const t = CAMINO.t[i] + (CAMINO.t[i + 1] - CAMINO.t[i]) * k;
+  out.t = t; out.x = 0; out.y = yCaminoT(t); out.z = -t * LARGO;
+  return out;
+}
+const _c1 = {}, _c2 = {};
+const G = 9.81;          // gravedad de la Tierra (1 unidad = 1 metro)
+const FRENO_NIEVE = 4.5; // frenada al deslizar tumbado por la nieve (m/s²)
+function puntoCamino(dist, v = new THREE.Vector3()) { caminoEn(dist, _c1); return v.set(_c1.x, _c1.y, _c1.z); }
+// hacia dónde va el camino (adelante = subiendo) y hacia un lado (+X)
+function marcoCamino(dist, adelante, fuera) {
+  caminoEn(dist - 0.6, _c1); caminoEn(dist + 0.6, _c2);
+  adelante.set(0, _c2.y - _c1.y, _c2.z - _c1.z).normalize();
+  fuera.set(1, 0, 0);
+}
+
+// ---------- el terreno: dos crestas nevadas que encajonan el sendero ----------
+function alturaTerreno(x, z) {
+  const t = -z / LARGO;
+  let h = (t < 0 ? yBajo(z) : yCaminoT(Math.min(t, 1))) - 0.15;
+  if (t > 1) { const g = (t - 1) * LARGO; h -= Math.max(0, g - 9) * 1.15 + Math.max(0, g - 9) ** 2 * 0.004; } // detrás de la cima, cae
+  if (z > Z_FONDO) { const g = z - Z_FONDO; h -= g * 0.9 + g * g * 0.004; }                                      // al final de la cuesta de abajo, cae
+  const muro = 1 - suave(0.74, 0.99, t); // cerca de la cima ya no hay paredes: el sendero sale a la arista
+  // en la cuesta larga de abajo el relieve se repite (cuesta infinita)
+  return h + (z > Z_REP ? ruidoPer((zz) => relieveTerreno(x, zz, 1), z) : relieveTerreno(x, z, muro));
+}
+// paredes a los lados del sendero y caída hacia el mar de nubes
+function relieveTerreno(x, z, muro) {
+  const ax = Math.abs(x);
+  const n1 = fbm(x * 0.018, 3.1, z * 0.018, 4), n2 = crestas(x * 0.035, 7.7, z * 0.035, 4);
+  const orilla = suave(SEMI + 0.6, SEMI + 9, ax) * (2.2 + n2 * 5.5);
+  const ladera = Math.max(0, ax - SEMI - 6) * (0.42 + n1 * 0.25) + n2 * Math.max(0, ax - 20) * 0.2;
+  let h = (orilla + ladera) * muro;
+  // más allá, la montaña cae hacia el mar de nubes
+  const inicio = 14 + (95 + n1 * 30) * muro;
+  const f = Math.max(0, ax - inicio);
+  h -= f * 1.05 + f * f * 0.005;
+  return h;
+}
+// altura del suelo donde pisa el escalador (el sendero es llano de lado a lado)
+function alturaSuelo(x, z, yCamino) {
+  if (Math.abs(x) <= SEMI + 0.3) return yCamino + 0.06;
+  return Math.max(yCamino + 0.06, alturaTerreno(x, z) + 0.03);
+}
+// la altura más baja alrededor de un punto: para plantar cosas sin que queden en el aire
+function baseSuelo(x, z, r) {
+  let h = alturaTerreno(x, z);
+  for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; h = Math.min(h, alturaTerreno(x + Math.cos(a) * r, z + Math.sin(a) * r)); }
+  return h;
+}
+function pendienteTerreno(x, z) {
+  const e = 0.8;
+  return Math.hypot(alturaTerreno(x + e, z) - alturaTerreno(x - e, z), alturaTerreno(x, z + e) - alturaTerreno(x, z - e)) / (2 * e);
+}
+
+const X_MAX = 380, Z_MAX = Z_FONDO + 60, Z_MIN = -LARGO - 320;
+// ---------- texturas de nieve hechas por código (relieve y huellas) ----------
+// ruido que se repite sin cortes (para texturas en mosaico)
+function ruidoMosaico(x, y, periodo, semilla) {
+  const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
+  const h = (a, b) => hash3(((a % periodo) + periodo) % periodo, ((b % periodo) + periodo) % periodo, semilla);
+  const s = (t) => t * t * (3 - 2 * t), u = s(xf), v = s(yf);
+  return (h(xi, yi) * (1 - u) + h(xi + 1, yi) * u) * (1 - v) + (h(xi, yi + 1) * (1 - u) + h(xi + 1, yi + 1) * u) * v;
+}
+// mapa de normales a partir de una función de altura (0..1) en un lienzo de N×N
+function mapaNormales(N, alturaFn, fuerza) {
+  const alt = new Float32Array(N * N);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) alt[y * N + x] = alturaFn(x, y);
+  const cv = document.createElement('canvas'); cv.width = cv.height = N;
+  const g = cv.getContext('2d'), img = g.createImageData(N, N);
+  const A = (x, y) => alt[((y + N) % N) * N + ((x + N) % N)];
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const nx = (A(x - 1, y) - A(x + 1, y)) * fuerza, ny = (A(x, y - 1) - A(x, y + 1)) * fuerza;
+    const l = Math.hypot(nx, ny, 1), i = (y * N + x) * 4;
+    img.data[i] = (nx / l * 0.5 + 0.5) * 255; img.data[i + 1] = (ny / l * 0.5 + 0.5) * 255; img.data[i + 2] = (1 / l * 0.5 + 0.5) * 255; img.data[i + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(cv);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  return t;
+}
+let _normalNieve = null;
+function normalNieve() {
+  // ondulaciones del viento + grumos + granito fino
+  return _normalNieve ||= mapaNormales(512, (x, y) => {
+    const u = x / 512, v = y / 512;
+    let h = 0, amp = 0.5;
+    for (let o = 0; o < 5; o++) { const p = 4 << o; h += amp * ruidoMosaico(u * p, v * p, p, 17 + o); amp *= 0.5; }
+    h += Math.sin((u * 6 + ruidoMosaico(u * 8, v * 8, 8, 5) * 0.6) * Math.PI * 2) * 0.08; // dunas de viento
+    return h;
+  }, 9);
+}
+// huellas de botas y surcos en el sendero (color y relieve). Una baldosa = 8 m de camino
+function texturasSendero() {
+  const W = 256, H = 1024;
+  const hs = new Float32Array(W * H);
+  const hundir = (cx, cy, rx, ry, prof, giro = 0) => {
+    const c = Math.cos(giro), s = Math.sin(giro);
+    for (let y = Math.floor(cy - ry * 1.5); y <= cy + ry * 1.5; y++) for (let x = Math.floor(cx - rx * 1.5); x <= cx + rx * 1.5; x++) {
+      const dx = x - cx, dy = y - cy, a = (dx * c + dy * s) / rx, b = (-dx * s + dy * c) / ry;
+      const d = a * a + b * b;
+      if (d < 1) { const yy = ((y % H) + H) % H, xx = ((x % W) + W) % W; hs[yy * W + xx] = Math.min(hs[yy * W + xx], -prof * (1 - d * d)); }
+    }
+  };
+  semillaR = 101;
+  const A = () => aleatorio();
+  // dos hileras de pisadas (subiendo) que serpentean un poco
+  for (const [cx0, fase] of [[W * 0.38, 0], [W * 0.62, 0.5]]) {
+    for (let k = 0; k < 16; k++) {
+      const y = (k + fase) / 16 * H;
+      for (const lado of [-1, 1]) {
+        const x = cx0 + lado * 9 + Math.sin(y * 0.01 + cx0) * 6 + (A() - 0.5) * 4;
+        const yy = y + (lado > 0 ? H / 32 : 0);
+        if (A() < 0.18) continue;                        // huellas medio tapadas por la nieve
+        const pr = 0.35 + A() * 0.45;
+        hundir(x, yy, 5.5, 12, pr, (A() - 0.5) * 0.4);  // suela
+        hundir(x, yy - 13, 4.5, 5, pr * 0.7);            // talón
+      }
+    }
+  }
+  // surco suave de trineo por el centro
+  for (let y = 0; y < H; y += 2) for (const dx of [-14, 14]) hundir(W * 0.5 + dx + Math.sin(y * 0.006) * 10, y, 3, 4, 0.35);
+  const alto = (x, y) => hs[y * W + x] + ruidoMosaico(x / 16, y / 16, W / 16, 3) * 0.12 + ruidoMosaico(x / 5, y / 5, W / 5, 4) * 0.05;
+  const normal = (() => {
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const g = cv.getContext('2d'), img = g.createImageData(W, H);
+    const Hf = (x, y) => alto(((x % W) + W) % W, ((y % H) + H) % H);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const nx = (Hf(x - 1, y) - Hf(x + 1, y)) * 3.5, ny = (Hf(x, y - 1) - Hf(x, y + 1)) * 3.5, l = Math.hypot(nx, ny, 1), i = (y * W + x) * 4;
+      img.data[i] = (nx / l * 0.5 + 0.5) * 255; img.data[i + 1] = (ny / l * 0.5 + 0.5) * 255; img.data[i + 2] = (1 / l * 0.5 + 0.5) * 255; img.data[i + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+    const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    return t;
+  })();
+  // color: el fondo de las huellas es más azulado (sombra de la nieve pisada)
+  const color = (() => {
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const g = cv.getContext('2d'), img = g.createImageData(W, H);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const p = Math.min(1, -hs[y * W + x] * 1.2), n = ruidoMosaico(x / 24, y / 24, W / 24, 9) * 0.06, i = (y * W + x) * 4;
+      img.data[i] = (1 - p * 0.13 - n) * 255; img.data[i + 1] = (1 - p * 0.08 - n) * 255; img.data[i + 2] = (1 - p * 0.02) * 255; img.data[i + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+    const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    return t;
+  })();
+  return { color, normal };
+}
+
+function construirTerreno() {
+  const COLS = 360, PASO_Z = 1.2;
+  // filas: finas en la montaña, algo más separadas en la cuesta larga de abajo
+  const filasZ = [];
+  for (let z = Z_MAX; z > 260; z -= 2.4) filasZ.push(z);
+  for (let z = 260; z >= Z_MIN; z -= PASO_Z) filasZ.push(z);
+  const FILAS = filasZ.length - 1;
+  const n = (COLS + 1) * (FILAS + 1);
+  const pos = new Float32Array(n * 3), col = new Float32Array(n * 3);
+  const cNieve = new THREE.Color(0xfbfdff), cSombra = new THREE.Color(0xe4eeff), cHielo = new THREE.Color(0x9fd2ff), cVioleta = new THREE.Color(0xc9b8ff);
+  const cRoca = new THREE.Color(0xa7aed0), cRoca2 = new THREE.Color(0x6d7398), c = new THREE.Color(), c2 = new THREE.Color(), cMezcla = new THREE.Color();
+  let k = 0;
+  for (let j = 0; j <= FILAS; j++) {
+    const z = filasZ[j];
+    for (let i = 0; i <= COLS; i++) {
+      const u = (i / COLS) * 2 - 1;
+      const x = Math.sign(u) * Math.pow(Math.abs(u), 1.7) * X_MAX;
+      const y = alturaTerreno(x, z);
+      pos[k * 3] = x; pos[k * 3 + 1] = y; pos[k * 3 + 2] = z;
+      const s = pendienteTerreno(x, z);
+      const colorEn = (yy, zz, out) => {
+        const ruidoC = fbm(x * 0.05, yy * 0.05, zz * 0.05, 3);
+        const roca = suave(1.45, 2.3, s + ruidoC * 0.5) * 0.75 * suave(SEMI + 8, SEMI + 18, Math.abs(x)); // junto al camino, nieve
+        out.copy(cNieve).lerp(cSombra, clamp(0.35 + ruidoC * 0.9, 0, 1));
+        if (ruidoC > 0.25) out.lerp(cHielo, (ruidoC - 0.25) * 0.9);
+        out.lerp(cVioleta, clamp(fbm(x * 0.008, 5, zz * 0.008, 2) * 0.6, 0, 0.35));
+        const vetas = 0.5 + 0.5 * Math.sin(yy * 0.9 + ruidoC * 4);
+        c2.copy(cRoca).lerp(cRoca2, vetas * 0.7);
+        return out.lerp(c2, roca);
+      };
+      if (z > Z_REP) {
+        // cuesta infinita: el color también se repite cada REP (fundido entre dos trozos)
+        const sR = (z - Z_REP) % REP, w = sR / REP, za = Z_REP + sR, zb = za - REP, yr = y - yLin(z);
+        colorEn(yr + yLin(za), za, c);
+        colorEn(yr + yLin(zb), zb, cMezcla);
+        c.lerp(cMezcla, w);
+      } else colorEn(y, z, c);
+      col[k * 3] = c.r; col[k * 3 + 1] = c.g; col[k * 3 + 2] = c.b;
+      k++;
+    }
+  }
+  const idx = [];
+  for (let j = 0; j < FILAS; j++) for (let i = 0; i < COLS; i++) {
+    const a = j * (COLS + 1) + i, b = a + 1, cc = a + COLS + 1, d = cc + 1;
+    idx.push(a, b, cc, b, d, cc); // caras hacia arriba (si no, la montaña se ve hueca desde arriba)
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  // coordenadas de textura en metros (una baldosa de relieve cada ~7 m; cabe un número exacto en cada tramo REP)
+  const uv = new Float32Array((pos.length / 3) * 2), BALDOSA = REP / 91;
+  for (let i = 0; i < pos.length / 3; i++) { uv[i * 2] = pos[i * 3] / BALDOSA; uv[i * 2 + 1] = pos[i * 3 + 2] / BALDOSA; }
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  const m = new THREE.Mesh(g, nieveBrillante(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, normalMap: normalNieve(), normalScale: new THREE.Vector2(0.9, 0.9) }), 1.1));
+  m.receiveShadow = true;
+  scene.add(m);
+  return m;
+}
+
+// ---------- el sendero: nieve pisada con escalones y bordes blancos ----------
+function construirCamino() {
+  const cols = [[-SEMI - 0.55, -0.3], [-SEMI, 0.1], [-SEMI + 0.4, 0.05], [-1.4, 0.02], [0, 0], [1.4, 0.02], [SEMI - 0.4, 0.05], [SEMI, 0.1], [SEMI + 0.55, -0.3]];
+  const paso = 0.4, desde = DIST_MIN - 15;
+  const filas = Math.ceil((CAMINO.total - desde) / paso);
+  const pos = [], col = [], idx = [], uvs = [];
+  const cBorde = new THREE.Color(0xf7fbff), cBase = new THREE.Color(0xd2defa), c = new THREE.Color();
+  const p = new THREE.Vector3();
+  const ancho = 2 * (SEMI + 0.55);
+  for (let r = 0; r <= filas; r++) {
+    const d = desde + r * paso;
+    puntoCamino(d, p);
+    for (let i = 0; i < cols.length; i++) {
+      const [x, dy] = cols[i];
+      pos.push(x, p.y + 0.06 + dy, p.z);
+      uvs.push((x + SEMI + 0.55) / ancho, d / 8);
+      const borde = i <= 1 || i >= cols.length - 2;
+      // nieve pisada un pelín azulada en el centro, blanca y mullida en los bordes
+      if (borde) c.copy(cBorde);
+      else c.copy(cBase).lerp(cBorde, clamp(0.3 + ruidoPer((zz) => fbm(x * 0.6, 1, zz * 0.4, 2), p.z) * 0.6, 0, 0.7));
+      col.push(c.r, c.g, c.b);
+    }
+  }
+  const tex = texturasSendero();
+  const nc = cols.length;
+  for (let r = 0; r < filas; r++) for (let i = 0; i < nc - 1; i++) {
+    const a = r * nc + i, b = a + 1, cc = a + nc, d = cc + 1;
+    idx.push(a, b, cc, b, d, cc);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  const m = new THREE.Mesh(g, nieveBrillante(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, map: tex.color, normalMap: tex.normal, normalScale: new THREE.Vector2(1.4, 1.4) }), 1.6));
+  m.receiveShadow = true;
+  scene.add(m);
+}
+
+// =====================================================================
+//  MODELOS 3D (Kenney, licencia CC0) e instancias
+// =====================================================================
+const MODELOS = {};
+const LISTA_MODELOS = {
+  arbolA: 'navidad/tree-snow-a', arbolB: 'navidad/tree-snow-b', arbolC: 'navidad/tree-snow-c', arbolAdornado: 'navidad/tree-decorated-snow',
+  muneco: 'navidad/snowman', munecoGorro: 'navidad/snowman-hat',
+  regaloA: 'navidad/present-a-cube', regaloB: 'navidad/present-b-round', regaloC: 'navidad/present-a-rectangle', regaloD: 'navidad/present-b-cube',
+  bastonR: 'navidad/candy-cane-red', bastonV: 'navidad/candy-cane-green', farol: 'navidad/lantern',
+  rocasG: 'navidad/rocks-large', rocasM: 'navidad/rocks-medium', rocasP: 'navidad/rocks-small', monton: 'navidad/snow-pile',
+  trineo: 'navidad/sled', reno: 'navidad/reindeer', banco: 'navidad/bench', jengibre: 'navidad/gingerbread-man', cascanueces: 'navidad/nutcracker',
+  rocaAltaA: 'naturaleza/rock_tallA', rocaAltaB: 'naturaleza/rock_tallB', rocaAltaC: 'naturaleza/rock_tallC', rocaAltaD: 'naturaleza/rock_tallD',
+  rocaGA: 'naturaleza/rock_largeA', rocaGB: 'naturaleza/rock_largeB', rocaGC: 'naturaleza/rock_largeC', rocaGD: 'naturaleza/rock_largeD',
+  tienda: 'naturaleza/tent_detailedClosed', hoguera: 'naturaleza/campfire_logs', lenya: 'naturaleza/log_stack',
+};
+const cargador = new GLTFLoader();
+async function cargarModelos(progreso) {
+  const base = new URL('./modelos/', import.meta.url);
+  const claves = Object.keys(LISTA_MODELOS);
+  let hechos = 0;
+  await Promise.all(claves.map(async (k) => {
+    try { MODELOS[k] = await cargador.loadAsync(new URL(LISTA_MODELOS[k] + '.glb', base).href); }
+    catch (e) { console.warn('No se pudo cargar el modelo', k, e); }
+    progreso?.(++hechos / (claves.length + 3));
+  }));
+  // el elfo escalador (personaje y animaciones de KayKit, CC0)
+  const [elfo, animGeneral, animMov] = await Promise.all(['elfo/elfo.glb', 'elfo/anim-general.glb', 'elfo/anim-movimiento.glb'].map(async (r) => {
+    const g = await cargador.loadAsync(new URL(r, base).href);
+    progreso?.(++hechos / (claves.length + 3));
+    return g;
+  }));
+  Object.assign(MODELOS, { elfo, animGeneral, animMov });
+  for (const k of claves) {
+    const m = MODELOS[k];
+    if (!m) continue;
+    m.scene.updateMatrixWorld(true);
+    m.caja = new THREE.Box3().setFromObject(m.scene);
+    const esRoca = k.startsWith('roca');
+    m.scene.traverse((o) => {
+      if (!o.isMesh || !o.material) return;
+      if (esRoca) {
+        // las rocas del pack son marrones: aquí van de roca helada azul-violeta con nieve
+        const claro = o.material.color ? o.material.color.getHSL({}).l > 0.5 : false;
+        o.material = new THREE.MeshStandardMaterial({ color: claro ? 0xeef4ff : 0x7f92e6, roughness: 0.85, flatShading: true });
+        return;
+      }
+      o.material.roughness = Math.max(0.55, o.material.roughness ?? 1); o.material.metalness = 0;
+      if (o.material.map) { o.material.map.anisotropy = renderer.capabilities.getMaxAnisotropy(); o.material.map.needsUpdate = true; }
+    });
+  }
+}
+// pone muchas copias de un modelo con una sola llamada de dibujo por pieza
+// cosas: [{ x, y (suelo), z, alto (metros), giro }]
+const _m4 = new THREE.Matrix4(), _qq = new THREE.Quaternion(), _s3 = new THREE.Vector3(), _t3 = new THREE.Vector3(), EJE_Y = new THREE.Vector3(0, 1, 0);
+const _nTerreno = new THREE.Vector3(), _qInclina = new THREE.Quaternion();
+function instanciar(clave, cosas, sombra = true) {
+  const m = MODELOS[clave];
+  if (!m || !cosas.length) return;
+  const altoModelo = Math.max(0.01, m.caja.max.y - m.caja.min.y);
+  const partes = [];
+  m.scene.traverse((o) => { if (o.isMesh) partes.push(o); });
+  for (const o of partes) {
+    const im = new THREE.InstancedMesh(o.geometry, o.material, cosas.length);
+    cosas.forEach((c, i) => {
+      const esc = c.alto / altoModelo;
+      _t3.set(c.x, c.y - m.caja.min.y * esc, c.z);
+      _qq.setFromAxisAngle(EJE_Y, c.giro || 0);
+      // apoyado en la ladera: se inclina para seguir la pendiente del terreno (si no, queda plano y un lado flota)
+      if (c.inclinar) {
+        const e = 0.6;
+        _nTerreno.set(alturaTerreno(c.x - e, c.z) - alturaTerreno(c.x + e, c.z), 2 * e, alturaTerreno(c.x, c.z - e) - alturaTerreno(c.x, c.z + e)).normalize();
+        _qq.premultiply(_qInclina.setFromUnitVectors(EJE_Y, _nTerreno));
+      }
+      _m4.compose(_t3, _qq, _s3.set(esc * (c.ancho || 1), esc, esc * (c.ancho || 1)));
+      im.setMatrixAt(i, _m4.multiply(o.matrixWorld));
+    });
+    im.castShadow = sombra; im.receiveShadow = true;
+    im.computeBoundingSphere();
+    scene.add(im);
+  }
+}
+// una sola copia (para cosas sueltas)
+function ponerModelo(clave, x, y, z, alto, giro = 0) {
+  const m = MODELOS[clave];
+  if (!m) return null;
+  const o = m.scene.clone(true);
+  const esc = alto / Math.max(0.01, m.caja.max.y - m.caja.min.y);
+  o.scale.setScalar(esc);
+  o.position.set(x, y - m.caja.min.y * esc, z);
+  o.rotation.y = giro;
+  o.traverse((h) => { if (h.isMesh) { h.castShadow = true; h.receiveShadow = true; } });
+  scene.add(o);
+  return o;
+}
+
+// ---------- bordes del sendero: bastones de caramelo con guirnalda de luces ----------
+const COLORES_FIESTA = [0xff3d5a, 0xffc21a, 0x2fa8ff, 0x3fd65a, 0xff6ad5, 0xff8a1f, 0x9b5cff];
+function construirBordes() {
+  const SEP = 5, ALTO_POSTE = 1.45, Y_CUERDA = 1.3;
+  const postesR = [], postesV = [], tramos = [], bombillas = [];
+  const p = new THREE.Vector3();
+  for (const lado of [-1, 1]) {
+    let previo = null;
+    // de lo más bajo de la cuesta de abajo hasta casi la cima (la valla se abre solo en el campamento)
+    const ds = [];
+    for (let d = DIST_MIN + 5; d <= -35; d += SEP) ds.push(d);
+    ds.push(null);
+    for (let d = 0; d <= CAMINO.total - 14; d += SEP) ds.push(d);
+    for (const d of ds) {
+      if (d === null) { previo = null; continue; }
+      puntoCamino(d, p);
+      const x = lado * (SEMI + 0.25);
+      const cosa = { x, y: p.y + 0.05, z: p.z, alto: ALTO_POSTE, giro: lado > 0 ? Math.PI : 0 };
+      (Math.round(d / SEP) % 2 ? postesV : postesR).push(cosa);
+      const arriba = new THREE.Vector3(x, p.y + Y_CUERDA, p.z);
+      if (previo) {
+        const medio = previo.clone().lerp(arriba, 0.5); medio.y -= 0.35;
+        tramos.push([previo, medio], [medio, arriba]);
+        for (let b = 1; b <= 4; b++) {
+          const k = b / 5;
+          const q = k < 0.5 ? previo.clone().lerp(medio, k * 2) : medio.clone().lerp(arriba, k * 2 - 1);
+          q.y -= 0.07;
+          bombillas.push(q);
+        }
+      }
+      previo = arriba;
+    }
+  }
+  // cuesta infinita: lo de abajo se repite cada REP
+  const zTramo = ([a, b]) => (a.z + b.z) / 2;
+  const tramosR = repetirCuesta(tramos, zTramo, ([a, b], dz, dy) => [moverVec(a, dz, dy), moverVec(b, dz, dy)]);
+  tramos.length = 0; tramos.push(...tramosR);
+  const bombR = repetirCuesta(bombillas, (q) => q.z, moverVec);
+  bombillas.length = 0; bombillas.push(...bombR);
+  instanciar('bastonR', repetirCuesta(postesR, (c) => c.z, moverCosa));
+  instanciar('bastonV', repetirCuesta(postesV, (c) => c.z, moverCosa));
+  // cuerda
+  const cuerda = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.018, 0.018, 1, 5), new THREE.MeshStandardMaterial({ color: 0x1f6b3a, roughness: 0.7 }), tramos.length);
+  tramos.forEach(([a, b], i) => {
+    const dir = b.clone().sub(a);
+    _m4.compose(a.clone().lerp(b, 0.5), _qq.setFromUnitVectors(EJE_Y, dir.clone().normalize()), _s3.set(1, dir.length(), 1));
+    cuerda.setMatrixAt(i, _m4);
+  });
+  scene.add(cuerda);
+  // bombillas de colores (brillan con el bloom)
+  const bomb = new THREE.InstancedMesh(new THREE.SphereGeometry(0.075, 10, 8).scale(1, 1.3, 1), new THREE.MeshBasicMaterial({ color: 0xffffff }), bombillas.length);
+  const c = new THREE.Color();
+  bombillas.forEach((q, i) => {
+    _m4.makeTranslation(q.x, q.y, q.z);
+    bomb.setMatrixAt(i, _m4);
+    bomb.setColorAt(i, c.setHex(COLORES_FIESTA[i % COLORES_FIESTA.length]).multiplyScalar(2.4));
+  });
+  scene.add(bomb);
+}
+
+// ---------- abeto nevado realista (mide 1 de alto; se escala al ponerlo) ----------
+// pisos de ramas caídas con puntas irregulares, verde oscuro por debajo y nieve encima
+function geoAbeto(semilla, pisos) {
+  semillaR = 500 + semilla * 37;
+  const A = () => aleatorio();
+  const partes = [];
+  const cTronco = new THREE.Color(0x4a2f1c), cVerdeO = new THREE.Color(0x0f3a24), cVerde = new THREE.Color(0x245c34), cPunta = new THREE.Color(0x3c7a3f);
+  const cNieve = new THREE.Color(0xf4f8ff), cNieveS = new THREE.Color(0xc9d9f2), c = new THREE.Color();
+  // tronco
+  const tronco = new THREE.CylinderGeometry(0.018, 0.032, 0.32, 7).translate(0, 0.16, 0).toNonIndexed();
+  { const col = []; for (let i = 0; i < tronco.attributes.position.count; i++) col.push(cTronco.r, cTronco.g, cTronco.b); tronco.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); }
+  partes.push(tronco);
+  for (let i = 0; i < pisos; i++) {
+    const t = i / (pisos - 1);                 // 0 abajo, 1 arriba
+    const r = 0.36 * Math.pow(1 - t, 0.85) + 0.05;
+    const h = 0.2 + (1 - t) * 0.08;
+    const y0 = 0.14 + t * 0.74;
+    const puntas = 9 + Math.floor((1 - t) * 6);
+    const seg = puntas * 2, giro0 = A() * 6.3;
+    const g = new THREE.ConeGeometry(1, 1, seg, 4, true).toNonIndexed();
+    const p = g.attributes.position;
+    const col = [];
+    for (let v = 0; v < p.count; v++) {
+      let x = p.getX(v), y = p.getY(v), z = p.getZ(v);   // y de -0.5 (borde) a 0.5 (punta)
+      const k = 0.5 - y;                                   // 0 en la punta, 1 en el borde
+      const ang = Math.atan2(z, x) + giro0;
+      const diente = 1 + 0.22 * Math.pow(Math.abs(Math.sin(ang * puntas * 0.5)), 3) * k; // ramas que sobresalen
+      const ruido = 1 + (hash3(Math.round(ang * 40), i, semilla) - 0.5) * 0.12 * k;
+      const rad = Math.hypot(x, z) || 1e-4;
+      const nr = (rad * r * diente * ruido) / rad;
+      x *= nr; z *= nr;
+      // las ramas cuelgan un poco en el borde
+      y = y0 + (y + 0.5) * h - Math.pow(k, 2.2) * 0.05 * (diente - 1) * 8;
+      p.setXYZ(v, x, y, z);
+      // color: nieve en la parte de arriba de cada piso, verde por debajo y en las puntas
+      const nieve = suave(0.25, 0.75, (1 - k) + (hash3(Math.round(ang * 9), i * 7, semilla) - 0.5) * 0.7) * (0.75 + t * 0.25);
+      c.copy(cVerdeO).lerp(cVerde, (1 - k) * 0.6 + t * 0.3).lerp(cPunta, Math.max(0, diente - 1) * 2);
+      c.lerp(nieve > 0.5 ? cNieve : cNieveS, nieve);
+      col.push(c.r, c.g, c.b);
+    }
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    // tapa de abajo (sombra verde oscura bajo cada piso)
+    const tapa = new THREE.CircleGeometry(r * 0.95, seg).rotateX(Math.PI / 2).translate(0, y0 + 0.005, 0).toNonIndexed();
+    { const cc = []; for (let v = 0; v < tapa.attributes.position.count; v++) cc.push(cVerdeO.r * 0.7, cVerdeO.g * 0.7, cVerdeO.b * 0.7); tapa.setAttribute('color', new THREE.Float32BufferAttribute(cc, 3)); }
+    g.deleteAttribute('uv'); tapa.deleteAttribute('uv');
+    partes.push(g, tapa);
+  }
+  tronco.deleteAttribute('uv');
+  const geo = mergeGeometries(partes);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+// ---------- árboles, rocas, muñecos de nieve, regalos… ----------
+// cuánto mide de ancho el modelo del montón por cada unidad de alto
+function altoMonton() {
+  const c = MODELOS.monton && MODELOS.monton.caja;
+  if (!c) return 0.2;
+  return Math.max(0.01, c.max.y - c.min.y) / Math.max(0.01, c.max.x - c.min.x, c.max.z - c.min.z);
+}
+function construirDecorado() {
+  semillaR = 11;
+  const A = () => aleatorio();
+  const listas = {};
+  const meter = (clave, cosa) => { (listas[clave] ||= []).push(cosa); };
+  const abetos = [];
+  const p = new THREE.Vector3();
+  // junto al sendero (subida y cuesta de abajo; en el campamento no)
+  const ds = [];
+  for (let d = 6; d < CAMINO.total - 10; d += 6) ds.push(d);
+  for (let d = -36; d > DIST_MIN + 10; d -= 6) ds.push(d);
+  for (const d of ds) {
+    puntoCamino(d, p);
+    const t = -p.z / LARGO;
+    for (const lado of [-1, 1]) {
+      // montones de nieve
+      // (el modelo es una placa muy plana: se escala por el ancho que queremos, no por el alto, o salen losas de 20 m flotando)
+      if (A() < 0.75) {
+        const x = lado * (SEMI + 0.9 + A() * 2.5), z = p.z + (A() - 0.5) * 4;
+        const alto = 0.28 + A() * 0.3, giro = A() * 6.3, ancho = 1.2 + A() * 1.4;
+        meter('monton', { x, y: alturaTerreno(x, z) - 0.12, z, alto, giro, ancho: ancho / (alto / altoMonton()), inclinar: true });
+      }
+      // piedras pequeñas
+      if (A() < 0.35) { const x = lado * (SEMI + 1.5 + A() * 5), z = p.z + (A() - 0.5) * 5; meter(A() < 0.5 ? 'rocasP' : 'rocasM', { x, y: alturaTerreno(x, z) - 0.1, z, alto: 0.6 + A() * 1.2, giro: A() * 6.3 }); }
+    }
+    // regalos en grupitos
+    if (Math.round(d / 6) % 4 === 0) {
+      const lado = A() < 0.5 ? -1 : 1;
+      const x0 = lado * (SEMI + 1.6 + A() * 1.5), z0 = p.z + (A() - 0.5) * 3;
+      const n = 2 + Math.floor(A() * 3);
+      for (let i = 0; i < n; i++) {
+        const x = x0 + (A() - 0.5) * 1.6, z = z0 + (A() - 0.5) * 1.6;
+        meter(elegir(['regaloA', 'regaloB', 'regaloC', 'regaloD']), { x, y: alturaTerreno(x, z), z, alto: 0.5 + A() * 0.6, giro: A() * 6.3 });
+      }
+    }
+    // muñecos de nieve
+    if (Math.abs(Math.round(d / 6)) % 8 === 3) {
+      const lado = Math.round(d / 48) % 2 ? -1 : 1;
+      const x = lado * (SEMI + 2.2 + A() * 1.5), z = p.z;
+      meter(A() < 0.5 ? 'muneco' : 'munecoGorro', { x, y: alturaTerreno(x, z), z, alto: 1.7 + A() * 0.5, giro: -lado * 0.5 });
+    }
+    // faroles
+    if (Math.round(d / 6) % 7 === 0) {
+      const lado = Math.round(d / 42) % 2 ? -1 : 1;
+      meter('farol', { x: lado * (SEMI + 1.1), y: d < 0 ? yBajo(p.z - 2.5) : p.y, z: p.z - 2.5, alto: 2.4, giro: 0 });
+    }
+    // sorpresas: reno, trineo, banco, galleta de jengibre, cascanueces
+    if (Math.abs(Math.round(d / 6)) % 13 === 6 && t < 0.9) {
+      const lado = A() < 0.5 ? -1 : 1;
+      const x = lado * (SEMI + 3 + A() * 2), z = p.z;
+      const k = elegir(['reno', 'trineo', 'banco', 'jengibre', 'cascanueces']);
+      const alto = { reno: 2.2, trineo: 0.9, banco: 1.0, jengibre: 1.4, cascanueces: 2.0 }[k];
+      meter(k, { x, y: alturaTerreno(x, z), z, alto, giro: -lado * (0.4 + A() * 0.6) });
+    }
+  }
+  // bosque nevado en las laderas (cada vez menos árboles al subir)
+  for (let i = 0; i < 2600; i++) {
+    const lado = A() < 0.5 ? -1 : 1;
+    const x = lado * (SEMI + 3.5 + Math.pow(A(), 1.6) * 150);
+    const z = 120 - A() * (LARGO + 140);
+    const t = -z / LARGO;
+    if (A() < suave(0.55, 0.85, t)) continue;
+    if (pendienteTerreno(x, z) > 0.85) continue;
+    const y = baseSuelo(x, z, 1.2);
+    if (y < Y_NUBES + 4) continue;
+    const cerca = Math.abs(x) < SEMI + 12;
+    abetos.push({ x, y: y - 0.25, z, alto: (cerca ? 3.2 : 4.5) + A() * (cerca ? 3 : 8), giro: A() * 6.3, ancho: 0.85 + A() * 0.35 });
+  }
+  // bosque de la cuesta de abajo (más espeso: es la parte baja de la montaña)
+  // (solo hasta el final del primer tramo que se repite: el resto se copia de ahí)
+  for (let i = 0; i < 2000; i++) {
+    const lado = A() < 0.5 ? -1 : 1;
+    const x = lado * (SEMI + 3.5 + Math.pow(A(), 1.6) * 150);
+    const z = 120 + A() * (Z_REP + REP - 120);
+    if (pendienteTerreno(x, z) > 0.85) continue;
+    const y = baseSuelo(x, z, 1.2);
+    if (y < baseNubes(z) + Y_NUBES + 4) continue;
+    const cerca = Math.abs(x) < SEMI + 12;
+    abetos.push({ x, y: y - 0.25, z, alto: (cerca ? 3.2 : 4.5) + A() * (cerca ? 3 : 8), giro: A() * 6.3, ancho: 0.85 + A() * 0.35 });
+  }
+  for (let i = 0; i < 160; i++) {
+    const lado = A() < 0.5 ? -1 : 1;
+    const x = lado * (SEMI + 10 + Math.pow(A(), 1.3) * 125);
+    const z = 120 + A() * (Z_REP + REP - 120);
+    const y = baseSuelo(x, z, 2);
+    if (y < baseNubes(z) + Y_NUBES + 2) continue;
+    const alta = A() < 0.3;
+    meter(alta ? elegir(['rocaAltaA', 'rocaAltaB', 'rocaAltaC', 'rocaAltaD']) : elegir(['rocaGA', 'rocaGB', 'rocaGC', 'rocaGD', 'rocasG']),
+      { x, y: y - 0.6, z, alto: alta ? 3 + A() * 4 : 1.2 + A() * 2.5, giro: A() * 6.3, ancho: 1 + A() * 0.4 });
+  }
+  // rocas grandes y agujas de piedra (más arriba, más roca)
+  for (let i = 0; i < 520; i++) {
+    const lado = A() < 0.5 ? -1 : 1;
+    const x = lado * (SEMI + 4 + Math.pow(A(), 1.3) * 130);
+    const z = 60 - A() * (LARGO + 120);
+    const t = -z / LARGO;
+    if (A() > 0.35 + t * 0.6) continue;
+    if (Math.abs(x) < SEMI + 10) continue;
+    const y = baseSuelo(x, z, 2);
+    if (y < Y_NUBES + 2) continue;
+    const alta = A() < 0.4;
+    meter(alta ? elegir(['rocaAltaA', 'rocaAltaB', 'rocaAltaC', 'rocaAltaD']) : elegir(['rocaGA', 'rocaGB', 'rocaGC', 'rocaGD', 'rocasG']),
+      { x, y: y - 0.6, z, alto: alta ? 3 + A() * 5 : 1.2 + A() * 2.5, giro: A() * 6.3, ancho: 1 + A() * 0.4 });
+  }
+  // cuesta infinita: lo de abajo se repite cada REP
+  for (const k of Object.keys(listas)) listas[k] = repetirCuesta(listas[k], (c) => c.z, moverCosa);
+  { const r = repetirCuesta(abetos, (c) => c.z, moverCosa); abetos.length = 0; abetos.push(...r); }
+  for (const [clave, cosas] of Object.entries(listas)) instanciar(clave, cosas, !clave.startsWith('arbol') || cosas.length < 400);
+  // abetos nevados (3 modelos distintos repartidos)
+  const geos = [geoAbeto(1, 8), geoAbeto(2, 9), geoAbeto(3, 7)];
+  const matAbeto = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 });
+  geos.forEach((geo, k) => {
+    const mios = abetos.filter((_, i) => i % 3 === k);
+    if (!mios.length) return;
+    const im = new THREE.InstancedMesh(geo, matAbeto, mios.length);
+    mios.forEach((a, i) => { _m4.compose(_t3.set(a.x, a.y, a.z), _qq.setFromAxisAngle(EJE_Y, a.giro), _s3.set(a.alto * a.ancho, a.alto, a.alto * a.ancho)); im.setMatrixAt(i, _m4); });
+    im.castShadow = true; im.receiveShadow = true;
+    im.computeBoundingSphere();
+    scene.add(im);
+  });
+}
+
+// ---------- montañas lejanas que asoman sobre el mar de nubes ----------
+function construirLejanas() {
+  semillaR = 29;
+  const A = () => aleatorio();
+  const cNieve = new THREE.Color(0xf6f9ff), c = new THREE.Color();
+  const rocas = [0x7f8fe0, 0x9b86e8, 0x6fa0e8, 0x8a7fe0];
+  const geos = [];
+  for (let i = 0; i < 26; i++) {
+    const ang = A() * Math.PI * 2;
+    const r = 700 + A() * 1600;
+    const x = Math.cos(ang) * r, z = -LARGO * 0.5 + Math.sin(ang) * r;
+    if (Math.abs(x) < 420 && z > -LARGO - 450 && z < Z_FONDO + 300) continue;
+    const alto = 160 + A() * 380 * (z < -LARGO ? 0.8 : 1);
+    const radio = alto * (1.1 + A() * 0.6);
+    const g = new THREE.ConeGeometry(radio, alto, 11, 8).toNonIndexed();
+    const pp = g.attributes.position;
+    const colores = new Float32Array(pp.count * 3);
+    const cRoca = new THREE.Color(rocas[i % rocas.length]);
+    const semilla = A() * 100;
+    for (let v = 0; v < pp.count; v++) {
+      let px = pp.getX(v), py = pp.getY(v), pz = pp.getZ(v);
+      const k = (py + alto / 2) / alto; // 0 abajo, 1 arriba
+      const n = fbm(px * 0.01 + semilla, py * 0.01, pz * 0.01, 3);
+      const f = 1 + n * 0.35 * (1 - k);
+      px *= f; pz *= f; py += n * alto * 0.08;
+      pp.setXYZ(v, px, py, pz);
+    }
+    g.computeVertexNormals();
+    const nor = g.attributes.normal;
+    for (let v = 0; v < pp.count; v++) {
+      const k = (pp.getY(v) + alto / 2) / alto;
+      const nieve = suave(0.35, 0.55, k + nor.getY(v) * 0.25 + fbm(pp.getX(v) * 0.02, 0, pp.getZ(v) * 0.02, 2) * 0.2);
+      c.copy(cRoca).lerp(cNieve, nieve);
+      colores[v * 3] = c.r; colores[v * 3 + 1] = c.g; colores[v * 3 + 2] = c.b;
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(colores, 3));
+    g.translate(x, -60 + alto / 2, z);
+    geos.push(g);
+  }
+  const m = new THREE.Mesh(mergeGeometries(geos), new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.9 }));
+  scene.add(m);
+  lejanas = m;
+}
+let lejanas = null;
+
+// ---------- carteles con los metros (cada 100 m del marcador) ----------
+const carteles = [];
+function textoCartel(texto) {
+  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 128;
+  const g = cv.getContext('2d');
+  const gr = g.createLinearGradient(0, 0, 0, 128); gr.addColorStop(0, '#8a5a32'); gr.addColorStop(1, '#5d3a1e');
+  g.fillStyle = gr; g.fillRect(0, 0, 256, 128);
+  g.strokeStyle = 'rgba(0,0,0,.35)'; g.lineWidth = 3; for (let y = 18; y < 128; y += 22) { g.beginPath(); g.moveTo(0, y + Math.sin(y) * 3); g.lineTo(256, y); g.stroke(); }
+  g.strokeStyle = '#3a220f'; g.lineWidth = 10; g.strokeRect(5, 5, 246, 118);
+  g.fillStyle = '#fff3dc'; g.font = 'italic 900 64px Georgia'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.shadowColor = 'rgba(0,0,0,.6)'; g.shadowOffsetY = 4; g.fillText(texto, 128, 68);
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  return t;
+}
+function construirCarteles() {
+  for (const c of carteles) scene.remove(c);
+  carteles.length = 0;
+  const meta = Number(E().meta) || 1000;
+  const paso = meta <= 1500 ? 100 : meta <= 4000 ? 250 : 500;
+  const p = new THREE.Vector3();
+  let n = 0;
+  for (let m = paso; m < meta; m += paso) {
+    const d = (m / meta) * CAMINO.total;
+    puntoCamino(d, p);
+    const lado = n++ % 2 ? 1 : -1;
+    const g = new THREE.Group();
+    const palo = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 1.9, 7), new THREE.MeshStandardMaterial({ color: 0x5a3a20, roughness: 0.9 }));
+    palo.position.y = 0.95; palo.castShadow = true;
+    const tabla = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.62, 0.08), [
+      new THREE.MeshStandardMaterial({ color: 0x5d3a1e }), new THREE.MeshStandardMaterial({ color: 0x5d3a1e }),
+      new THREE.MeshStandardMaterial({ color: 0xf0f4fa }), new THREE.MeshStandardMaterial({ color: 0x5d3a1e }),
+      new THREE.MeshStandardMaterial({ map: textoCartel(`${m} m`), roughness: 0.8 }), new THREE.MeshStandardMaterial({ map: textoCartel(`${m} m`), roughness: 0.8 }),
+    ]);
+    tabla.position.y = 1.75; tabla.castShadow = true;
+    const nieve = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.08, 0.16), new THREE.MeshStandardMaterial({ color: 0xf4f7fc, roughness: 0.7 }));
+    nieve.position.y = 2.08;
+    g.add(palo, tabla, nieve);
+    g.position.set(lado * (SEMI + 0.9), p.y, p.z);
+    g.rotation.y = -lado * 0.45; // mirando hacia abajo del sendero (a la cámara)
+    scene.add(g);
+    carteles.push(g);
+  }
+}
+
+// ---------- mar de nubes por debajo ----------
+const Y_NUBES = -30;
+let nubes;
+function construirNubes() {
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false,
+    uniforms: { uT: { value: 0 }, uSol: { value: new THREE.Vector3() }, uColor: { value: new THREE.Color(0xfff1e6) }, uSombra: { value: new THREE.Color(0x8d93b8) }, uCam: { value: new THREE.Vector3() }, uDesp: { value: 0 } },
+    vertexShader: `varying vec3 vP; void main(){ vec4 w = modelMatrix * vec4(position,1.0); vP = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+    fragmentShader: `
+      uniform float uT, uDesp; uniform vec3 uSol, uColor, uSombra, uCam; varying vec3 vP;
+      float h(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
+      float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x), mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x), f.y); }
+      float fbm(vec2 p){ float a = 0.0, b = 0.5; for (int i = 0; i < 6; i++){ a += b * n(p); p = p * 2.03 + vec2(1.7, 9.2); b *= 0.5; } return a; }
+      void main(){
+        vec2 p = (vP.xz + vec2(0.0, uDesp)) * 0.0023 + vec2(uT * 0.004, uT * 0.0016);
+        float d = fbm(p); float d2 = fbm(p * 2.3 + 4.0);
+        float dens = smoothstep(0.36, 0.7, d * 0.75 + d2 * 0.35);
+        float dd = length(vec2(vP.x, max(0.0, vP.z - ${(Z_FONDO + 40).toFixed(1)}) + max(0.0, ${(-LARGO - 160).toFixed(1)} - vP.z)));
+        dens *= smoothstep(150.0, 280.0, dd) * (1.0 - smoothstep(3600.0, 4400.0, length(vP.xz)));
+        float luz = clamp(0.55 + (fbm(p + uSol.xz * 0.04) - d) * 2.2, 0.0, 1.0);
+        vec3 c = mix(uSombra, uColor, luz);
+        float lejos = length(vP - uCam);
+        float a = dens * 0.95 * smoothstep(8.0, 70.0, lejos);
+        gl_FragColor = vec4(c, a);
+      }`,
+  });
+  nubes = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000, 1, 1).rotateX(-Math.PI / 2), mat);
+  nubes.position.y = Y_NUBES;
+  nubes.renderOrder = 2;
+  scene.add(nubes);
+}
+
+// ---------- campamento base (tiendas y hoguera) y la cima (bandera) ----------
+let llamas = [], bandera;
+const cimaCentro = new THREE.Vector3();
+// ---------- arco de SALIDA en el metro 0: bastón de caramelo gigante con luces y cartel ----------
+function construirArcoSalida() {
+  const g = new THREE.Group();
+  const ANCHO = SEMI + 0.7, ALTO_POSTE = 3.6;
+  // rayas de caramelo (rojo y blanco en diagonal)
+  const cv = document.createElement('canvas'); cv.width = 64; cv.height = 256;
+  const c2 = cv.getContext('2d');
+  c2.fillStyle = '#fbfbfb'; c2.fillRect(0, 0, 64, 256);
+  c2.fillStyle = '#d81f2c';
+  for (let y = -64; y < 256 + 64; y += 42) { c2.beginPath(); c2.moveTo(0, y); c2.lineTo(64, y + 30); c2.lineTo(64, y + 50); c2.lineTo(0, y + 20); c2.fill(); }
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  const texP = tex.clone(); texP.needsUpdate = true; texP.repeat.set(1, 3);
+  const texA = tex.clone(); texA.needsUpdate = true; texA.repeat.set(12, 1); texA.rotation = Math.PI / 2;
+  const matP = new THREE.MeshStandardMaterial({ map: texP, roughness: 0.35, metalness: 0.05 });
+  const matA = new THREE.MeshStandardMaterial({ map: texA, roughness: 0.35, metalness: 0.05 });
+  for (const lado of [-1, 1]) {
+    const poste = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, ALTO_POSTE, 20), matP);
+    poste.position.set(lado * ANCHO, ALTO_POSTE / 2, 0); poste.castShadow = true;
+    // base de nieve
+    const base = new THREE.Mesh(new THREE.SphereGeometry(0.7, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), matBolaG);
+    base.scale.set(1, 0.55, 1); base.position.set(lado * ANCHO, 0, 0);
+    g.add(poste, base);
+  }
+  const arco = new THREE.Mesh(new THREE.TorusGeometry(ANCHO, 0.24, 14, 48, Math.PI), matA);
+  arco.position.y = ALTO_POSTE; arco.castShadow = true;
+  g.add(arco);
+  // nieve encima del arco
+  const nieveA = new THREE.Mesh(new THREE.TorusGeometry(ANCHO, 0.16, 8, 40, Math.PI * 0.7), new THREE.MeshStandardMaterial({ color: 0xf6f9ff, roughness: 0.7 }));
+  nieveA.position.y = ALTO_POSTE + 0.17; nieveA.rotation.z = Math.PI * 0.15; nieveA.scale.set(1, 1, 1.3);
+  g.add(nieveA);
+  // bombillas por el arco y los postes
+  const puntos = [];
+  for (let i = 0; i <= 22; i++) { const a = (i / 22) * Math.PI; puntos.push(new THREE.Vector3(Math.cos(a) * (ANCHO + 0.27), ALTO_POSTE + Math.sin(a) * (ANCHO + 0.27), 0.12)); }
+  for (const lado of [-1, 1]) for (let i = 0; i < 6; i++) puntos.push(new THREE.Vector3(lado * (ANCHO + 0.27), 0.5 + i * 0.55, 0.12));
+  const bomb = new THREE.InstancedMesh(new THREE.SphereGeometry(0.09, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffffff }), puntos.length);
+  const col = new THREE.Color();
+  puntos.forEach((q, i) => { _m4.makeTranslation(q.x, q.y, q.z); bomb.setMatrixAt(i, _m4); bomb.setColorAt(i, col.setHex(COLORES_FIESTA[i % COLORES_FIESTA.length]).multiplyScalar(2.6)); });
+  g.add(bomb);
+  // cartel «SALIDA» colgado entre los postes
+  const cc = document.createElement('canvas'); cc.width = 1024; cc.height = 256;
+  const x = cc.getContext('2d');
+  const gr = x.createLinearGradient(0, 0, 0, 256); gr.addColorStop(0, '#e8323f'); gr.addColorStop(1, '#9e0f1c');
+  x.fillStyle = '#ffd76a'; x.beginPath(); x.roundRect(0, 0, 1024, 256, 60); x.fill();
+  x.fillStyle = gr; x.beginPath(); x.roundRect(16, 16, 992, 224, 48); x.fill();
+  x.font = 'italic 900 168px Georgia, serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.lineWidth = 18; x.strokeStyle = '#5a0710'; x.lineJoin = 'round'; x.strokeText('SALIDA', 512, 136);
+  x.fillStyle = '#fff6d8'; x.fillText('SALIDA', 512, 136);
+  x.font = '90px serif'; x.fillText('🎄', 110, 136); x.fillText('🎄', 914, 136);
+  const tC = new THREE.CanvasTexture(cc); tC.colorSpace = THREE.SRGBColorSpace; tC.anisotropy = 8;
+  const cartel = new THREE.Mesh(new THREE.PlaneGeometry(ANCHO * 1.55, ANCHO * 1.55 / 4), new THREE.MeshStandardMaterial({ map: tC, roughness: 0.6, emissive: 0xffffff, emissiveMap: tC, emissiveIntensity: 0.35 }));
+  cartel.position.set(0, ALTO_POSTE + 0.2, 0.3);
+  const cartel2 = cartel.clone(); cartel2.rotation.y = Math.PI; cartel2.position.z = -0.3;
+  g.add(cartel, cartel2);
+  // cuerdas del cartel
+  // cuelga del arco con dos cuerdas verticales
+  const altoCartel = ANCHO * 1.55 / 4;
+  for (const lado of [-1, 1]) {
+    const xc = lado * ANCHO * 0.6, y0 = ALTO_POSTE + 0.2 + altoCartel / 2, y1 = ALTO_POSTE + Math.sqrt(ANCHO * ANCHO - xc * xc) - 0.2;
+    const cu = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, y1 - y0, 5), new THREE.MeshStandardMaterial({ color: 0x1f6b3a }));
+    cu.position.set(xc, (y0 + y1) / 2, 0);
+    g.add(cu);
+  }
+  // línea de salida a cuadros en el suelo
+  const cl = document.createElement('canvas'); cl.width = 256; cl.height = 32;
+  const l = cl.getContext('2d');
+  for (let i = 0; i < 16; i++) for (let j = 0; j < 2; j++) { l.fillStyle = (i + j) % 2 ? '#d81f2c' : '#ffffff'; l.fillRect(i * 16, j * 16, 16, 16); }
+  const tL = new THREE.CanvasTexture(cl); tL.colorSpace = THREE.SRGBColorSpace; tL.magFilter = THREE.NearestFilter;
+  const linea = new THREE.Mesh(new THREE.PlaneGeometry(SEMI * 2, 0.75), new THREE.MeshStandardMaterial({ map: tL, roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -2 }));
+  linea.rotation.x = -Math.PI / 2; linea.position.y = 0.1; linea.receiveShadow = true;
+  g.add(linea);
+  const p0 = puntoCamino(0);
+  g.position.set(0, p0.y, p0.z);
+  scene.add(g);
+}
+// lo del campamento y la salida se esconde cuando el escalador está muy por debajo (cuesta infinita)
+const cosasSalida = [];
+function construirCampamento() {
+  const yA = (x, z) => alturaTerreno(x, z);
+  const n0 = scene.children.length;
+  ponerModelo('tienda', -9, yA(-9, 14), 14, 2.4, 0.5);
+  ponerModelo('tienda', 10.5, yA(10.5, 17), 17, 2.4, -0.6);
+  ponerModelo('lenya', 9, yA(9, 7), 7, 1.0, -0.3);
+  ponerModelo('trineo', 5.2, yA(5.2, 10), 10, 0.9, -0.9);
+  ponerModelo('reno', 13, yA(13, 9), 9, 2.3, -0.8);
+  ponerModelo('arbolAdornado', -14, yA(-14, 4), 4, 7.5, 0.3);
+  ponerModelo('banco', -6.5, yA(-6.5, 10.5), 10.5, 1.0, 1.2);
+  ponerModelo('regaloA', -12.2, yA(-12.2, 6.5), 6.5, 0.8, 0.4);
+  ponerModelo('regaloB', -11.2, yA(-11.2, 6.9), 6.9, 0.7, 1.2);
+  // hoguera
+  const fx = -5.5, fz = 6.5, fy = yA(fx, fz);
+  ponerModelo('hoguera', fx, fy, fz, 0.6, 0);
+  const fuego = new THREE.Group();
+  fuego.position.set(fx, fy + 0.05, fz);
+  const matLlama = new THREE.MeshBasicMaterial({ color: 0xffa040, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false });
+  for (let i = 0; i < 4; i++) {
+    const l = new THREE.Mesh(new THREE.ConeGeometry(0.28 - i * 0.04, 1.0 - i * 0.12, 8), matLlama.clone());
+    l.position.y = 0.6; l.material.color.setHSL(0.07 + i * 0.02, 1, 0.55 - i * 0.05);
+    fuego.add(l); llamas.push(l);
+  }
+  const luzFuego = new THREE.PointLight(0xff8a3a, 30, 18, 2);
+  luzFuego.position.y = 1; fuego.add(luzFuego);
+  scene.add(fuego);
+  llamas.luz = luzFuego;
+  construirArcoSalida();
+  cosasSalida.push(...scene.children.slice(n0));
+  // la cima: árbol adornado, regalos, agujas de roca y la bandera de TikJaleo
+  const cima = puntoCamino(CAMINO.total);
+  cimaCentro.set(3.4, cima.y, cima.z - 2.5);
+  ponerModelo('arbolAdornado', 6.5, yA(6.5, cima.z - 6), cima.z - 6, 6, -0.4);
+  ponerModelo('regaloA', 5, yA(5, cima.z - 3.5), cima.z - 3.5, 0.8, 0.3);
+  ponerModelo('regaloB', 7.6, yA(7.6, cima.z - 3), cima.z - 3, 0.7, 1.1);
+  ponerModelo('regaloD', 4.4, yA(4.4, cima.z - 5.2), cima.z - 5.2, 0.6, 2.1);
+  ponerModelo('munecoGorro', -6, yA(-6, cima.z - 5), cima.z - 5, 2.0, 0.5);
+  ponerModelo('rocaAltaB', -3, yA(-3, cima.z - 12), cima.z - 12, 7, 0.2);
+  ponerModelo('rocaAltaD', 3.5, yA(3.5, cima.z - 13), cima.z - 13, 9, 1.4);
+  const centro = cimaCentro.clone();
+  const mastil = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 5.5, 8), new THREE.MeshStandardMaterial({ color: 0xd9d4cc, metalness: 0.6, roughness: 0.3 }));
+  mastil.position.copy(centro).add(new THREE.Vector3(0, 2.75, 0)); mastil.castShadow = true;
+  scene.add(mastil);
+  const bola = new THREE.Mesh(new THREE.SphereGeometry(0.14, 16, 12), new THREE.MeshStandardMaterial({ color: 0xffc21a, metalness: 0.5, roughness: 0.3 }));
+  bola.position.copy(centro).add(new THREE.Vector3(0, 5.55, 0)); scene.add(bola);
+  // la tela ondea con un shader
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 320;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#c8202e'; g.fillRect(0, 0, 512, 320);
+  g.fillStyle = '#f5c445'; g.fillRect(0, 290, 512, 30); g.fillRect(0, 0, 512, 30);
+  g.font = 'italic 900 118px Georgia'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillStyle = '#fff3dc'; g.fillText('Tik', 150, 160); g.fillStyle = '#ffd76a'; g.fillText('Jaleo', 340, 160);
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+  const geoTela = new THREE.PlaneGeometry(2.8, 1.75, 24, 12).translate(1.4, 0, 0);
+  const matTela = new THREE.MeshStandardMaterial({ map: tex, side: THREE.DoubleSide, roughness: 0.75 });
+  matTela.onBeforeCompile = (sh) => {
+    sh.uniforms.uT = { value: 0 }; matTela.userData.sh = sh;
+    sh.vertexShader = 'uniform float uT;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      float k = position.x / 2.8;
+      transformed.z += sin(position.x * 2.6 - uT * 7.0) * 0.22 * k + sin(position.y * 3.0 + uT * 4.0) * 0.06 * k;
+      transformed.y -= k * k * 0.18;`);
+  };
+  bandera = new THREE.Mesh(geoTela, matTela);
+  bandera.position.copy(centro).add(new THREE.Vector3(0.05, 4.7, 0));
+  bandera.rotation.y = Math.PI - 0.6; // se lee bien desde la cámara de la victoria
+  bandera.castShadow = true;
+  scene.add(bandera);
+}
+
+// =====================================================================
+//  EL ESCALADOR: un elfo navideño cabezón con esqueleto y animaciones de
+//  verdad (personaje y animaciones de KayKit, CC0). Le recoloreamos la
+//  ropa (túnica verde, capa roja, mallas rojas, guantes blancos, hebillas
+//  doradas) y le ponemos gorro de elfo con pelo blanco y cascabel, orejas
+//  puntiagudas, bufanda de rayas y mochila con cuerda y piolet.
+// =====================================================================
+// la textura del personaje es una paleta de 8x4 casillas con degradado vertical
+function recolorearPaleta(tex, cambios) {
+  const img = tex.image;
+  const cv = document.createElement('canvas'); cv.width = img.width; cv.height = img.height;
+  const g = cv.getContext('2d');
+  g.drawImage(img, 0, 0);
+  const cw = cv.width / 8, ch = cv.height / 4;
+  for (const [col, fila, arriba, abajo] of cambios) {
+    const gr = g.createLinearGradient(0, fila * ch, 0, (fila + 1) * ch);
+    gr.addColorStop(0, arriba); gr.addColorStop(1, abajo);
+    g.fillStyle = gr; g.fillRect(col * cw, fila * ch, cw, ch);
+  }
+  const t = new THREE.CanvasTexture(cv);
+  t.flipY = tex.flipY; t.colorSpace = THREE.SRGBColorSpace;
+  t.magFilter = tex.magFilter; t.minFilter = tex.minFilter; t.wrapS = tex.wrapS; t.wrapT = tex.wrapT;
+  t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  return t;
+}
+function crearEscalador() {
+  const raiz = new THREE.Group();
+  const escala = new THREE.Group(); raiz.add(escala);
+  const cuerpo = new THREE.Group(); escala.add(cuerpo); // se inclina con el cohete, se balancea con los globos…
+  const elfo = MODELOS.elfo.scene;
+  elfo.updateMatrixWorld(true);
+  const huesos = {};
+  const mallas = {};
+  let texNavidad = null;
+  elfo.traverse((o) => {
+    if (o.isBone) huesos[o.name] = o;
+    if (!o.isMesh) return;
+    mallas[o.name] = o;
+    o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false;
+    if (o.material.map) {
+      texNavidad ||= recolorearPaleta(o.material.map, [
+        [0, 1, '#2fd06a', '#0f7a3c'], // túnica: verde navidad
+        [1, 1, '#ff4a4a', '#b3121f'], // capa y cuello: rojo
+        [3, 2, '#ff5a5a', '#a8101c'], // mallas: rojas
+        [7, 2, '#ffffff', '#d9e4f2'], // guantes: blancos
+        [3, 0, '#fff08a', '#e0a11b'], // hebillas: doradas
+        [7, 1, '#4a2a1c', '#24130c'], // botas: marrón oscuro
+        [1, 0, '#ff5a3a', '#c42218'], // pelo: pelirrojo (se funde con el gorro)
+      ]);
+      o.material = o.material.clone();
+      o.material.map = texNavidad;
+      o.material.roughness = 0.6; o.material.metalness = 0;
+    }
+  });
+  // tamaño: ~1.9 m de alto (cabeza grande, estilo muñeco)
+  const caja = new THREE.Box3().setFromObject(elfo);
+  escala.scale.setScalar(1.9 / (caja.max.y - caja.min.y));
+  // cabeza en reposo (para colocar gorro y orejas)
+  const cab = new THREE.Box3();
+  const mCab = Object.values(mallas).find((m) => /Head/.test(m.name));
+  if (mCab) { mCab.geometry.computeBoundingBox(); cab.copy(mCab.geometry.boundingBox).applyMatrix4(mCab.matrixWorld); }
+  else cab.set(new THREE.Vector3(-0.5, 1.1, -0.5), new THREE.Vector3(0.5, 2.1, 0.5));
+  const anchoC = cab.max.x - cab.min.x, altoC = cab.max.y - cab.min.y;
+  const cx = (cab.min.x + cab.max.x) / 2, cz = (cab.min.z + cab.max.z) / 2;
+  const pegar = (nombreHueso, obj, x, y, z) => {
+    const h = huesos[nombreHueso]; if (!h) return obj;
+    obj.position.set(x, y, z);
+    elfo.add(obj); elfo.updateMatrixWorld(true);
+    h.attach(obj);
+    obj.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    return obj;
+  };
+  const m = (geo, mat, pos = [0, 0, 0], rot = [0, 0, 0]) => { const x = new THREE.Mesh(geo, mat); x.position.set(...pos); x.rotation.set(...rot); return x; };
+  const rojo = new THREE.MeshStandardMaterial({ color: 0xe0202e, roughness: 0.75 });
+  const pelo = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.95, sheen: 1, sheenRoughness: 0.6, sheenColor: new THREE.Color(0xdfe8ff) });
+  const oro = new THREE.MeshStandardMaterial({ color: 0xffc83a, metalness: 0.9, roughness: 0.25 });
+  const piel = new THREE.MeshStandardMaterial({ color: 0xffc9a4, roughness: 0.7 });
+  const verde = new THREE.MeshStandardMaterial({ color: 0x1fae55, roughness: 0.8 });
+  const amarillo = new THREE.MeshStandardMaterial({ color: 0xffc21a, roughness: 0.55 });
+  const gris = new THREE.MeshStandardMaterial({ color: 0x5a4030, roughness: 0.8 });
+  const metal = new THREE.MeshStandardMaterial({ color: 0xd0d4dc, metalness: 0.95, roughness: 0.22 });
+  // pelo esponjoso (anillo con bultitos)
+  const anilloPelo = (radio, grosor) => {
+    // anillo de pelo continuo (sin costuras): mechones suaves a lo largo y a lo ancho
+    const g = new THREE.TorusGeometry(radio, grosor, 28, 120);
+    const p = g.attributes.position, v = new THREE.Vector3(), c = new THREE.Vector3();
+    for (let i = 0; i < p.count; i++) {
+      v.fromBufferAttribute(p, i);
+      const a = Math.atan2(v.y, v.x);
+      c.set(Math.cos(a) * radio, Math.sin(a) * radio, 0);
+      const d = v.clone().sub(c), b = Math.atan2(d.z, d.length() ? d.dot(c.clone().normalize()) : 1);
+      const k = 1 + 0.1 * Math.sin(a * 22) * Math.cos(b * 3) + 0.06 * Math.sin(a * 41 + b * 2) + 0.05 * Math.sin(a * 13 - b * 4);
+      d.multiplyScalar(k); d.z *= 1.12; // un poco más alto que ancho, como un puño de pelo
+      v.copy(c).add(d); p.setXYZ(i, v.x, v.y, v.z);
+    }
+    const gm = mergeVertices(g); gm.computeVertexNormals();
+    return gm.rotateX(Math.PI / 2);
+  };
+  // --- gorro de elfo: cono rojo que se dobla hacia atrás, borde de pelo y cascabel ---
+  const R = anchoC * 0.5;
+  const gorro = new THREE.Group();
+  const puntos = [];
+  for (let i = 0; i <= 24; i++) { const t = i / 24; puntos.push(new THREE.Vector2(Math.max(0.02, R * 1.24 * Math.pow(1 - t, 1.1)), t * R * 2.0)); }
+  const cono = new THREE.LatheGeometry(puntos, 40);
+  { // dobla la punta hacia atrás y un poco de lado, como un gorro de tela
+    const p = cono.attributes.position;
+    for (let i = 0; i < p.count; i++) { const y = p.getY(i), t = y / (R * 2.0); p.setX(i, p.getX(i) + Math.pow(t, 2.2) * R * 1.0); p.setZ(i, p.getZ(i) - Math.pow(t, 2) * R * 0.45); p.setY(i, y - Math.pow(t, 2.5) * R * 0.95); }
+    cono.computeVertexNormals();
+  }
+  gorro.add(m(cono, rojo));
+  gorro.add(m(anilloPelo(R * 1.22, R * 0.2), pelo));
+  const punta = new THREE.Vector3().fromBufferAttribute(cono.attributes.position, 24); // el vértice de la punta
+  let pompon = new THREE.SphereGeometry(R * 0.33, 48, 32);
+  { const p = pompon.attributes.position, v = new THREE.Vector3(); for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); const n = v.clone().normalize(); v.multiplyScalar(1 + 0.16 * (fbm(n.x * 3 + 7, n.y * 3, n.z * 3, 3) - 0.5) * 2); p.setXYZ(i, v.x, v.y, v.z); } pompon = mergeVertices(pompon); pompon.computeVertexNormals(); }
+  gorro.add(m(pompon, pelo, punta.toArray()));
+  const cascabel = m(new THREE.SphereGeometry(R * 0.13, 16, 12), oro, [punta.x + R * 0.1, punta.y - R * 0.3, punta.z]);
+  gorro.add(cascabel);
+  pegar('head', gorro, cx, cab.max.y - altoC * 0.29, cz - R * 0.04);
+  // --- orejas de elfo, puntiagudas ---
+  for (const lado of [-1, 1]) {
+    const oreja = m(new THREE.ConeGeometry(R * 0.13, R * 0.55, 10).scale(1, 1, 0.45), piel);
+    oreja.rotation.z = -lado * 1.05; oreja.rotation.y = lado * 0.25;
+    pegar('head', oreja, cx + lado * R * 1.02, cab.min.y + altoC * 0.42, cz - R * 0.05);
+  }
+  // --- bufanda de rayas rojas y blancas ---
+  const bufanda = new THREE.Group();
+  const rayas = new THREE.TorusGeometry(R * 0.62, R * 0.16, 12, 36).rotateX(Math.PI / 2);
+  { // rayas con colores por vértice
+    const p = rayas.attributes.position, col = [];
+    for (let i = 0; i < p.count; i++) { const a = Math.atan2(p.getZ(i), p.getX(i)); const b = Math.sin(a * 6) > 0; col.push(...(b ? [0.9, 0.1, 0.15] : [1, 1, 1])); }
+    rayas.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  }
+  bufanda.add(m(rayas, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 })));
+  const tiras = [];
+  let padre = new THREE.Group(); padre.position.set(R * 0.35, -R * 0.05, -R * 0.55); bufanda.add(padre);
+  for (let i = 0; i < 4; i++) {
+    const s = new THREE.Group(); s.position.z = i === 0 ? 0 : -R * 0.32; padre.add(s);
+    s.add(m(new RoundedBoxGeometry(R * 0.3, R * 0.07, R * 0.34, 2, R * 0.03).translate(0, 0, -R * 0.16), i % 2 ? pelo : rojo));
+    tiras.push(s); padre = s;
+  }
+  pegar('chest', bufanda, cx, cab.min.y + R * 0.05, cz);
+  // --- mochila amarilla con cuerda y piolet (y la mochila cohete detrás) ---
+  const mochila = new THREE.Group();
+  mochila.add(m(new RoundedBoxGeometry(R * 1.1, R * 1.2, R * 0.55, 4, R * 0.18), amarillo));
+  mochila.add(m(new RoundedBoxGeometry(R * 0.9, R * 0.4, R * 0.2, 3, R * 0.08), gris, [0, -R * 0.25, -R * 0.33]));
+  mochila.add(m(new THREE.TorusGeometry(R * 0.32, R * 0.08, 8, 24), verde, [0, R * 0.7, -R * 0.05], [Math.PI / 2, 0, 0]));
+  const piolet = new THREE.Group(); piolet.position.set(R * 0.45, R * 0.1, -R * 0.3); piolet.rotation.z = 0.3; mochila.add(piolet);
+  piolet.add(m(new THREE.CylinderGeometry(R * 0.035, R * 0.04, R * 1.6, 8), new THREE.MeshStandardMaterial({ color: 0xffb21f, roughness: 0.5 })));
+  piolet.add(m(new THREE.BoxGeometry(R * 0.5, R * 0.08, R * 0.07), metal, [0, R * 0.8, 0]));
+  const cohete = new THREE.Group(); cohete.position.set(0, 0, -R * 0.55); cohete.visible = false; mochila.add(cohete);
+  const fuegoCohete = [];
+  for (const x of [-R * 0.3, R * 0.3]) {
+    cohete.add(m(new THREE.CylinderGeometry(R * 0.2, R * 0.22, R * 1.1, 20), new THREE.MeshStandardMaterial({ color: 0xd9dde4, metalness: 0.85, roughness: 0.22 }), [x, 0, 0]));
+    cohete.add(m(new THREE.ConeGeometry(R * 0.2, R * 0.38, 20), new THREE.MeshStandardMaterial({ color: 0xd42a35, roughness: 0.4 }), [x, R * 0.74, 0]));
+    const f = new THREE.Mesh(new THREE.ConeGeometry(R * 0.17, R * 1.4, 16).rotateX(Math.PI).translate(0, -R * 1.25, 0), new THREE.MeshBasicMaterial({ color: 0xffc070, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false }));
+    f.position.x = x; cohete.add(f); fuegoCohete.push(f);
+  }
+  const caja2 = new THREE.Box3(); if (mallas.Rogue_Body) { mallas.Rogue_Body.geometry.computeBoundingBox(); caja2.copy(mallas.Rogue_Body.geometry.boundingBox).applyMatrix4(mallas.Rogue_Body.matrixWorld); }
+  const espalda = caja2.isEmpty() ? -0.37 : caja2.min.z;
+  const yPecho = caja2.isEmpty() ? 0.9 : (caja2.min.y + caja2.max.y) / 2;
+  pegar('chest', mochila, 0, yPecho + R * 0.05, espalda - R * 0.22);
+  fuegoCohete.forEach((f) => { f.castShadow = false; });
+  cuerpo.add(elfo);
+  // animaciones (las de KayKit para este esqueleto)
+  const mixer = new THREE.AnimationMixer(elfo);
+  const acciones = {};
+  for (const clip of [...MODELOS.animGeneral.animations, ...MODELOS.animMov.animations]) {
+    clip.tracks = clip.tracks.filter((t) => huesos[t.name.split('.')[0]]);
+    acciones[clip.name] = mixer.clipAction(clip);
+  }
+  for (const n of ['Jump_Land', 'Hit_A', 'Hit_B', 'Death_A', 'Death_B', 'Spawn_Ground', 'Jump_Start']) if (acciones[n]) { acciones[n].setLoop(THREE.LoopOnce); acciones[n].clampWhenFinished = true; }
+  const H = { cohete, fuegoCohete, tiras, huesos, cascabel };
+  const escudo = new THREE.Mesh(new THREE.SphereGeometry(1.5, 48, 32), new THREE.MeshPhysicalMaterial({ color: 0x9fe4ff, emissive: 0x3aa8ff, emissiveIntensity: 0.5, transparent: true, opacity: 0.22, roughness: 0, metalness: 0, clearcoat: 1, iridescence: 1, iridescenceIOR: 1.8, depthWrite: false, side: THREE.DoubleSide }));
+  escudo.position.y = 1.0; escudo.visible = false; raiz.add(escudo);
+  H.escudo = escudo;
+  const hielo = new THREE.Mesh(new RoundedBoxGeometry(1.4, 2.25, 1.3, 4, 0.14), new THREE.MeshPhysicalMaterial({ color: 0xbfe8ff, roughness: 0.08, transparent: true, opacity: 0.42, clearcoat: 1, clearcoatRoughness: 0.05, emissive: 0x2b7fc0, emissiveIntensity: 0.35, depthWrite: false, side: THREE.DoubleSide }));
+  hielo.position.y = 1.1; hielo.visible = false; raiz.add(hielo);
+  H.hielo = hielo;
+  scene.add(raiz);
+  return { raiz, cuerpo, H, mixer, acciones, anim: null, alturaSalto: 0, vSalto: 0, aterrizo: -9, vVuelo: 0, vuelta: 0, wVuelta: 0, incl: 0, centro: 0.95 / escala.scale.x };
+}
+
+// ---------- qué animación toca en cada momento (con fundidos suaves) ----------
+function ponerAnim(nombre, fundido = 0.25, velocidad = 1) {
+  const e = esc_;
+  const nueva = e.acciones[nombre] || e.acciones.Idle_A;
+  if (e.anim === nombre) { nueva.setEffectiveTimeScale(velocidad); return; }
+  const vieja = e.anim ? e.acciones[e.anim] : null;
+  nueva.reset().setEffectiveTimeScale(velocidad).setEffectiveWeight(1).play();
+  if (vieja && vieja !== nueva) nueva.crossFadeFrom(vieja, fundido, true);
+  else nueva.fadeIn(fundido);
+  e.anim = nombre;
+}
+function poseEscalador(dt) {
+  const e = esc_;
+  const congelado = e.modo === 'congelado';
+  const enAire = e.alturaSalto > 0.02;
+  const vWasd = Math.hypot(e.vx || 0, e.vz || 0);
+  let anim = 'Idle_A', vel = 1, fundido = 0.25;
+  const recienCaido = reloj - e.aterrizo < 0.4;
+  switch (e.modo) {
+    case 'andar': anim = 'Walking_A'; vel = clamp(Math.abs(e.vel) / 1.8, 0.9, 1.5); break;
+    case 'correr': anim = 'Running_A'; vel = clamp(Math.abs(e.vel) / 6, 0.95, 1.5); break;
+    case 'cohete': case 'globo': anim = 'Jump_Idle'; break;
+    case 'resbalar': anim = 'Death_B_Pose'; fundido = 0.2; break; // tumbado, bajando como en trineo
+    case 'caer': anim = 'Death_A'; fundido = 0.1; break;
+    case 'golpe': anim = 'Spawn_Ground'; fundido = 0.15; vel = 1.4; break; // se levanta del suelo
+    case 'celebrar': anim = 'Jump_Full_Short'; break; // salta de alegría
+    default:
+      if (vWasd > 0.25) {
+        if (vWasd > 3.2) { anim = 'Running_A'; vel = clamp(vWasd / 5.2, 0.85, 1.3); }
+        else { anim = 'Walking_A'; vel = clamp(vWasd / 1.5, 0.75, 1.3); }
+      } else if (Math.sin(reloj * 0.21) > 0.85) anim = 'Idle_B'; // de vez en cuando cambia de postura
+  }
+  if (enAire && !['cohete', 'globo', 'caer', 'resbalar'].includes(e.modo)) { anim = 'Jump_Idle'; fundido = 0.1; }
+  else if (recienCaido && (anim === 'Idle_A' || anim === 'Idle_B')) { anim = 'Jump_Land'; fundido = 0.08; vel = 1.5; }
+  ponerAnim(anim, fundido, vel);
+  e.mixer.update(congelado ? 0 : dt);
+  const k = 1 - Math.pow(0.01, dt);
+  // se inclina hacia donde acelera (como al arrancar a correr o al frenar), como una persona de verdad
+  const rap = ['caer', 'resbalar'].includes(e.modo) ? 0 : Math.abs(e.vel) + vWasd;
+  const acc = dt > 0 ? (rap - (e.rapAnt ?? rap)) / dt : 0; e.rapAnt = rap;
+  e.accSuave = (e.accSuave || 0) + (clamp(acc, -30, 30) - (e.accSuave || 0)) * (1 - Math.pow(0.004, dt));
+  const lean = clamp(Math.atan(e.accSuave / G) * 0.8, -0.3, 0.35);
+  const incl = e.modo === 'cohete' ? 0.3 + lean : e.modo === 'globo' ? Math.sin(reloj * 2.2) * 0.08 : enAire ? 0 : lean * 0.6;
+  e.incl = (e.incl || 0) + (incl - (e.incl || 0)) * k;
+  // voltereta al salir despedido (bola, rayo, avalancha): gira sobre la cintura, no sobre los pies
+  if (e.alturaSalto > 0 && e.wVuelta) e.vuelta = (e.vuelta || 0) + e.wVuelta * dt;
+  else if (e.vuelta) {
+    const meta = Math.round(e.vuelta / (2 * Math.PI)) * 2 * Math.PI;
+    e.vuelta += (meta - e.vuelta) * (1 - Math.pow(0.0005, dt));
+    if (Math.abs(meta - e.vuelta) < 0.01) e.vuelta = 0;
+  }
+  const th = e.vuelta || 0, c = e.centro;
+  e.cuerpo.rotation.x = e.incl + th;
+  e.cuerpo.position.y = c - c * Math.cos(th); e.cuerpo.position.z = -c * Math.sin(th);
+  // los globos se balancean como un péndulo invertido: se quedan atrás al acelerar y les mueve el viento
+  if (racimo) {
+    const p = e.pend || (e.pend = { a: 0, w: 0, b: 0, v: 0 });
+    const h = Math.min(dt, 0.05);
+    p.w += (-7 * p.a - 1.6 * p.w - (e.accSuave || 0) * 0.12 + Math.sin(reloj * 1.1) * 0.25) * h; p.a += p.w * h;
+    p.v += (-7 * p.b - 1.6 * p.v + Math.sin(reloj * 0.8 + 1) * 0.3) * h; p.b += p.v * h;
+    racimo.rotation.x = p.a; racimo.rotation.z = p.b;
+  }
+  e.cuerpo.rotation.z += ((e.modo === 'globo' ? Math.sin(reloj * 1.7) * 0.07 : 0) - e.cuerpo.rotation.z) * k;
+  e.cuerpo.position.x = congelado ? Math.sin(reloj * 60) * 0.012 : 0;
+  // bufanda al viento y cascabel que se mueve
+  const viento = 0.4 + Math.min(1.4, Math.abs(e.vel) * 0.1 + vWasd * 0.15) + (enAire ? 0.6 : 0);
+  e.H.tiras.forEach((t, i) => { t.rotation.x = -1.0 + Math.sin(reloj * 9 - i * 1.3) * 0.25 * viento + (i ? 0.25 : 0); t.rotation.y = Math.sin(reloj * 6 - i) * 0.25 * viento; });
+}
+
+const estado = { fase: 'cargando', pausa: false, escudoHasta: 0, congeladoHasta: 0, multi: 1, multiHasta: 0, cima: false, cuenta: 0, mejor: 0 };
+let reloj = 0;
+let esc_;
+// distancias: el escalador va hacia "objetivo" (metros reales del camino)
+const metrosAReal = (m) => (m / (Number(E().meta) || 1000)) * CAMINO.total;
+const realAMetros = (d) => (d / CAMINO.total) * (Number(E().meta) || 1000);
+
+// ---------------------------------------------------------------------
+//  Teclado (WASD / flechas) y ratón (arrastrar para girar la cámara)
+// ---------------------------------------------------------------------
+// todas las teclas se pueden cambiar en el menú (Esc) → Controles; se guardan en este ordenador
+const CONTROLES = [
+  { grupo: '🚶 Moverse' },
+  { id: 'adelante', nombre: 'Andar hacia delante (subir)', teclas: ['KeyW', 'ArrowUp'] },
+  { id: 'atras', nombre: 'Andar hacia atrás (bajar)', teclas: ['KeyS', 'ArrowDown'] },
+  { id: 'izquierda', nombre: 'Ir a la izquierda', teclas: ['KeyA', 'ArrowLeft'] },
+  { id: 'derecha', nombre: 'Ir a la derecha', teclas: ['KeyD', 'ArrowRight'] },
+  { id: 'correr', nombre: 'Correr (mantener)', teclas: ['ShiftLeft', 'ShiftRight'] },
+  { id: 'saltar', nombre: 'Saltar', teclas: ['Space', null] },
+  { grupo: '🎥 Cámara (gírala con el ratón y usa la rueda para acercar; cómo se mueve se elige en Pantalla)' },
+  { id: 'cam_izq', nombre: 'Girar la cámara a la izquierda', teclas: ['KeyQ', null] },
+  { id: 'cam_der', nombre: 'Girar la cámara a la derecha', teclas: ['KeyE', null] },
+  { id: 'cam_centrar', nombre: 'Poner la cámara detrás del elfo', teclas: ['KeyV', null] },
+  { grupo: '🎁 Probar regalos (sin directo)' },
+  { id: 'p_subir', nombre: 'Simular: sube un poco', teclas: ['Digit1', 'Numpad1'], prueba: ['subir', false] },
+  { id: 'p_subir2', nombre: 'Simular: sube mucho', teclas: ['Digit2', 'Numpad2'], prueba: ['subir', true] },
+  { id: 'p_globo', nombre: 'Simular: globos', teclas: ['Digit3', 'Numpad3'], prueba: ['globo', false] },
+  { id: 'p_cohete', nombre: 'Simular: cohete', teclas: ['Digit4', 'Numpad4'], prueba: ['cohete', false] },
+  { id: 'p_escudo', nombre: 'Simular: escudo', teclas: ['Digit5', 'Numpad5'], prueba: ['escudo', false] },
+  { id: 'p_ruleta', nombre: 'Simular: ruleta', teclas: ['Digit6', 'Numpad6'], prueba: ['ruleta', false] },
+  { id: 'p_bajar', nombre: 'Simular: resbalón', teclas: ['Digit7', 'Numpad7'], prueba: ['bajar', false] },
+  { id: 'p_bola', nombre: 'Simular: bola de nieve', teclas: ['Digit8', 'Numpad8'], prueba: ['bola', false] },
+  { id: 'p_rayo', nombre: 'Simular: rayo', teclas: ['Digit9', 'Numpad9'], prueba: ['rayo', false] },
+  { id: 'p_avalancha', nombre: 'Simular: avalancha', teclas: ['Digit0', 'Numpad0'], prueba: ['avalancha', false] },
+  { id: 'p_congelar', nombre: 'Simular: congelar', teclas: ['KeyC', null], prueba: ['congelar', false] },
+  { grupo: '⚙️ Partida' },
+  { id: 'reiniciar', nombre: 'Volver al campamento', teclas: ['KeyR', null] },
+  { id: 'pausa', nombre: 'Pausa', teclas: ['KeyP', null] },
+  { id: 'ayuda', nombre: 'Mostrar / ocultar la chuleta de teclas', teclas: ['KeyH', null] },
+];
+const CLAVE_CONTROLES = 'escalada:controles:v1';
+const controles = (() => {
+  const base = { teclas: {}, intro: true, correrSiempre: false };
+  for (const c of CONTROLES) if (c.id) base.teclas[c.id] = [...c.teclas];
+  try {
+    const g = JSON.parse(localStorage.getItem(CLAVE_CONTROLES) || 'null');
+    if (g) {
+      for (const id of Object.keys(base.teclas)) if (Array.isArray(g.teclas?.[id])) base.teclas[id] = [g.teclas[id][0] ?? null, g.teclas[id][1] ?? null];
+      if (typeof g.intro === 'boolean') base.intro = g.intro;
+      if (typeof g.correrSiempre === 'boolean') base.correrSiempre = g.correrSiempre;
+    }
+  } catch { /* ajustes dañados: se usan los de fábrica */ }
+  return base;
+})();
+function guardarControles() { try { localStorage.setItem(CLAVE_CONTROLES, JSON.stringify(controles)); } catch { /* sin almacenamiento */ } }
+const teclasMov = new Set(); // teclas que están pulsadas ahora mismo
+const pulsada = (id) => controles.teclas[id].some((c) => c && teclasMov.has(c));
+function accionDeTecla(code) {
+  for (const [id, lista] of Object.entries(controles.teclas)) if (lista.includes(code)) return id;
+  return null;
+}
+function nombreTecla(code) {
+  if (!code) return '—';
+  const fijos = { Escape: 'Esc', Space: 'Espacio', ShiftLeft: 'Shift izq.', ShiftRight: 'Shift der.', ControlLeft: 'Ctrl izq.', ControlRight: 'Ctrl der.',
+    AltLeft: 'Alt', AltRight: 'Alt Gr', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Enter: 'Intro', Tab: 'Tab',
+    Backspace: 'Borrar', CapsLock: 'Bloq Mayús', Semicolon: 'Ñ', Backquote: 'º', Minus: "'", Equal: '¡', BracketLeft: '`', BracketRight: '+',
+    Quote: '´', Backslash: 'Ç', Comma: ',', Period: '.', Slash: '-', IntlBackslash: '<' };
+  if (fijos[code]) return fijos[code];
+  if (code.startsWith('Key')) return code.slice(3);
+  if (code.startsWith('Digit')) return code.slice(5);
+  if (code.startsWith('Numpad')) return 'Num ' + code.slice(6);
+  return code;
+}
+function saltar() {
+  const x = esc_;
+  if (x && x.alturaSalto <= 0.001 && !['cohete', 'globo', 'caer', 'resbalar', 'congelado'].includes(x.modo) && estado.fase !== 'victoria') {
+    x.vSalto = 3.9; x.alturaSalto = 0.002;
+    soplo(x.raiz.position.clone().add(new THREE.Vector3(0, 0.1, 0)), 0.5, 0xffffff, 8);
+    sonidos.play('paso', 1.4);
+  }
+}
+addEventListener('keyup', (e) => teclasMov.delete(e.code));
+addEventListener('blur', () => teclasMov.clear());
+const modoCamara = () => (['raton', 'derecho', 'izquierdo'].includes(E().camara_modo) ? E().camara_modo : 'raton');
+// ángulo de la cámara: de muy por debajo (mirar al cielo) a casi encima (mirar al suelo)
+const ANG_CAM = 0.449, INCLINA_MIN = -1.15 - ANG_CAM, INCLINA_MAX = 1.53 - ANG_CAM;
+const cam = { pos: new THREE.Vector3(), mira: new THREE.Vector3(), off: new THREE.Vector3(), offMira: new THREE.Vector3(), lejos: 1, lejosS: 1, sacudida: 0, giro: 0, inclina: 0, zoom: 1, tocado: -99 };
+{
+  // tres formas (menú → Pantalla o la app): solo moviendo el ratón (por defecto), con clic derecho o con clic izquierdo
+  let arrastra = null, ultimo = null;
+  canvas.addEventListener('pointerdown', (e) => {
+    if (window.__movEditando) return;
+    const modo = modoCamara();
+    // «solo moviendo el ratón»: un clic atrapa el ratón dentro del juego (como en los otros juegos); Esc lo suelta
+    if (modo === 'raton' && e.pointerType === 'mouse') { if (document.pointerLockElement !== canvas) canvas.requestPointerLock?.(); return; }
+    if (modo === 'derecho' && e.pointerType === 'mouse' && e.button !== 2) return;
+    if (modo === 'izquierdo' && e.pointerType === 'mouse' && e.button !== 0) return;
+    arrastra = { x: e.clientX, y: e.clientY }; cam.centrando = false; canvas.setPointerCapture?.(e.pointerId);
+  });
+  const girarCon = (dx, dy) => {
+    cam.giro -= dx * 0.006;
+    cam.inclina = clamp(cam.inclina + dy * 0.004, INCLINA_MIN, INCLINA_MAX);
+    cam.tocado = reloj; cam.centrando = false;
+  };
+  canvas.addEventListener('pointermove', (e) => {
+    if (arrastra) { girarCon(e.clientX - arrastra.x, e.clientY - arrastra.y); arrastra = { x: e.clientX, y: e.clientY }; return; }
+    if (modoCamara() !== 'raton' || e.pointerType !== 'mouse') { ultimo = null; return; }
+    // con el ratón atrapado se gira con su movimiento (el cursor no se ve ni se sale de la ventana)
+    if (document.pointerLockElement === canvas) { girarCon(e.movementX, e.movementY); return; }
+    ultimo = null;
+  });
+  canvas.addEventListener('pointerleave', () => { ultimo = null; });
+  const soltar = () => { arrastra = null; };
+  canvas.addEventListener('pointerup', soltar); canvas.addEventListener('pointercancel', soltar);
+  canvas.addEventListener('wheel', (e) => { cam.zoom = clamp(cam.zoom * (1 + e.deltaY * 0.001), 0.45, 3.2); cam.tocado = reloj; cam.centrando = false; }, { passive: true });
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+}
+
+// ---------------------------------------------------------------------
+//  Cámara en tercera persona: detrás del escalador mirando sendero arriba
+// ---------------------------------------------------------------------
+const _ad = new THREE.Vector3(), _fu = new THREE.Vector3(), _p = new THREE.Vector3(), _q = new THREE.Vector3();
+function actualizarCamara(dt, instantaneo = false) {
+  const vertical = camera.aspect < 1;
+  cam.lejosS += (cam.lejos - cam.lejosS) * (instantaneo ? 1 : 1 - Math.pow(0.25, dt));
+  // girar con teclas (Q/E por defecto)
+  const giroTeclas = (pulsada('cam_der') ? 1 : 0) - (pulsada('cam_izq') ? 1 : 0);
+  if (giroTeclas) { cam.giro -= giroTeclas * 2.2 * dt; cam.tocado = reloj; cam.centrando = false; }
+  // la cámara se queda donde la deje el streamer; vuelve sola detrás solo si lo pide (menú → Pantalla) o con la tecla de centrar
+  if (cam.centrando || (E().camara_vuelve === true && reloj - cam.tocado > 6)) {
+    if (Math.abs(Math.atan2(Math.sin(cam.giro), Math.cos(cam.giro))) < 0.01 && Math.abs(cam.inclina) < 0.01 && Math.abs(cam.zoom - 1) < 0.01) cam.centrando = false; const k = 1 - Math.pow(0.4, dt); cam.giro -= Math.atan2(Math.sin(cam.giro), Math.cos(cam.giro)) * k; cam.inclina -= cam.inclina * k; cam.zoom += (1 - cam.zoom) * k; }
+  const alejar = (vertical ? 1.15 : 1) * cam.lejosS * cam.zoom;
+  const centroE = esc_.raiz.position;
+  const fi = clamp(ANG_CAM + cam.inclina, ANG_CAM + INCLINA_MIN, ANG_CAM + INCLINA_MAX);
+  const dist = 6.2 * alejar * Math.cos(fi), alto = 6.2 * alejar * Math.sin(fi);
+  const sg = Math.sin(cam.giro), cg = Math.cos(cam.giro);
+  // la cámara va detrás, a la altura del sendero en ese punto (en la cuesta queda más baja que él)
+  const yEn = (z) => (z > 0 ? yBajo(z) : yCaminoT(Math.min(1, -z / LARGO)));
+  const pz = centroE.z + cg * dist;
+  const pos = _p.set(centroE.x * 0.6 + sg * dist, Math.max(centroE.y - esc_.volando - esc_.alturaSalto + 1.2, yEn(pz)) + esc_.volando + alto, pz);
+  // mira sendero arriba: así se ve el camino que falta y la cima al fondo
+  const yDelante = yEn(centroE.z - cg * 10) - yEn(centroE.z);
+  // mirando desde abajo, la vista sube hacia el cielo
+  const mira = new THREE.Vector3(centroE.x - sg * 10, centroE.y + 1.3 + yDelante * Math.max(0, cg) * 0.5 + (vertical ? -0.1 : 0.2) + Math.max(0, -fi) * 9, centroE.z - cg * 10);
+  // mirando desde muy arriba, la vista baja hacia el elfo (si no, se saldría de la pantalla)
+  const desdeArriba = suave(0.5, 1.3, fi);
+  if (desdeArriba > 0) mira.lerp(_q.set(centroE.x, centroE.y + 0.9, centroE.z), desdeArriba);
+  // llegando a la cima la cámara se pone delante para verle con la bandera
+  const enCima = suave(CAMINO.total - 25, CAMINO.total, esc_.dist);
+  if (enCima > 0) {
+    // delante de él, pero se puede girar alrededor igual que en la subida
+    const fC = clamp(0.36 + cam.inclina, -1.15, 1.53);
+    const dC = 6.0 * alejar * Math.cos(fC), aC = 6.0 * alejar * Math.sin(fC), gC = cam.giro + 0.11;
+    const pCima = new THREE.Vector3(centroE.x - Math.sin(gC) * dC, centroE.y + aC, centroE.z - Math.cos(gC) * dC);
+    pos.lerp(pCima, enCima);
+    mira.lerp(centroE.clone().add(new THREE.Vector3(-0.1, 1.15, 0)), enCima);
+  }
+  // que la cámara no se meta bajo la nieve
+  const suelo = alturaTerreno(pos.x, pos.z) + 1.4;
+  if (pos.y < suelo) pos.y = suelo;
+  const k = instantaneo ? 1 : 1 - Math.pow(0.03, dt);
+  cam.off.lerp(pos.sub(centroE), k);
+  cam.offMira.lerp(mira.sub(centroE), instantaneo ? 1 : 1 - Math.pow(0.004, dt));
+  cam.pos.copy(centroE).add(cam.off);
+  cam.mira.copy(centroE).add(cam.offMira);
+  camera.position.copy(cam.pos);
+  if (cam.sacudida > 0.001) {
+    camera.position.x += (Math.random() - 0.5) * cam.sacudida;
+    camera.position.y += (Math.random() - 0.5) * cam.sacudida;
+    cam.sacudida *= Math.pow(0.04, dt);
+  }
+  camera.lookAt(cam.mira);
+}
+
+// ---------------------------------------------------------------------
+//  Luz y cielo según la altura: más violeta cuanto más alto
+// ---------------------------------------------------------------------
+const cSolBajo = new THREE.Color(0xfff0d8), cSolAlto = new THREE.Color(0xffd2b0);
+const cNiebla = new THREE.Color(0xbfe4ff), cNieblaA = new THREE.Color(0xc9c2ff);
+function actualizarCielo() {
+  const alto = clamp(esc_.raiz.position.y / ALTO, 0, 1);
+  dirSol.set(0.62, 0.7 - alto * 0.12, 0.42).normalize();
+  uCielo.sunPosition.value.copy(dirSol);
+  uCielo.uAlto.value = suave(0.5, 1, alto);
+  cielo.position.copy(camera.position);
+  sol.color.copy(cSolBajo).lerp(cSolAlto, alto);
+  sol.intensity = 2.6 - alto * 0.4;
+  sol.position.copy(esc_.raiz.position).addScaledVector(dirSol, 120);
+  sol.target.position.copy(esc_.raiz.position);
+  scene.fog.color.copy(cNiebla).lerp(cNieblaA, alto * 0.9);
+  // muy por debajo de la salida hay niebla: al subir se abre y se ve la SALIDA a lo lejos
+  const zVirtual = esc_.raiz.position.z + vueltasBajo * REP;
+  scene.fog.density = 0.00035 * (1 - alto * 0.5) + suave(850, 1300, zVirtual) * 0.00145;
+  if (lejanas) lejanas.position.set(0, PEND_BAJO * REP * vueltasBajo, -REP * vueltasBajo);
+  cielito.intensity = 1.0 - alto * 0.2;
+  renderer.toneMappingExposure = 0.62;
+  copos.material.opacity = 0.9;
+  if (nubes) {
+    nubes.position.y = Y_NUBES + baseNubes(esc_.raiz.position.z);
+    nubes.material.uniforms.uT.value = reloj;
+    nubes.material.uniforms.uDesp.value = vueltasBajo * REP;
+    nubes.material.uniforms.uSol.value.copy(dirSol);
+    nubes.material.uniforms.uCam.value.copy(camera.position);
+    nubes.material.uniforms.uColor.value.setHSL(0.1, 0.6, 0.97);
+    nubes.material.uniforms.uSombra.value.setHSL(0.6, 0.55, 0.8 - alto * 0.06);
+  }
+}
+
+// =====================================================================
+//  MOVIMIENTO DEL ESCALADOR
+// =====================================================================
+function crearEstadoEscalador() {
+  const e = crearEscalador();
+  return { ...e, dist: 0, objetivo: 0, vel: 0, modo: 'quieto', fase: 0, ultimoS: 0, giro: 0, modoHasta: 0, empuje: 0, volando: 0, lado: 0, rumbo: Math.PI, rumboQuiere: Math.PI, pasos: 0 };
+}
+function colocarEscalador(dt) {
+  const e = esc_;
+  puntoCamino(e.dist, _p);
+  const y = alturaSuelo(e.lado, _p.z, _p.y);
+  e.raiz.position.set(e.lado, y, _p.z);
+  // volando (cohete / globos): se separa del suelo
+  // física vertical en pasitos cortos (estable aunque el ordenador vaya a tirones)
+  const pasos = Math.max(1, Math.ceil(Math.min(dt, 0.25) / 0.016)), h = Math.min(dt, 0.25) / pasos;
+  for (let s = 0; s < pasos; s++) {
+    // volando: el cohete empuja y los globos tiran hacia arriba (con inercia y rozamiento del aire);
+    // al acabar el vuelo, o si le revientan los globos, cae con la gravedad de verdad
+    if (e.modo === 'cohete' || e.modo === 'globo') {
+      const cohete = e.modo === 'cohete', falta = e.objetivo - e.dist;
+      const alto = (cohete ? 2.6 : 3.4) * clamp(falta / (cohete ? 14 : 6), 0.12, 1);
+      const racha = cohete ? 0 : Math.sin(reloj * 1.3) * 0.5 + Math.sin(reloj * 0.53 + 2) * 0.4;
+      e.vVuelo += ((alto - e.volando) * (cohete ? 16 : 3.2) - e.vVuelo * (cohete ? 6.5 : 2.4) + racha) * h;
+      e.volando = Math.max(0, e.volando + e.vVuelo * h);
+    } else if (e.volando > 0) {
+      e.vVuelo -= G * h; e.volando += e.vVuelo * h;
+      if (e.volando <= 0) { aterrizar(-e.vVuelo); e.volando = 0; e.vVuelo = 0; }
+    } else e.vVuelo = 0;
+    // saltos y golpes: tiro parabólico con la gravedad de la Tierra
+    if (e.alturaSalto > 0) {
+      e.vSalto -= G * h;
+      e.alturaSalto += e.vSalto * h;
+      if (e.alturaSalto <= 0) { aterrizar(-e.vSalto); e.alturaSalto = 0; e.vSalto = 0; }
+    }
+  }
+  e.raiz.position.y += e.volando;
+  e.raiz.position.y += e.alturaSalto;
+  // hacia dónde mira: sendero arriba al subir, hacia abajo al resbalar (como en trineo),
+  // hacia donde le lleves con WASD, y a la cámara al celebrar
+  if (['andar', 'correr', 'cohete', 'globo', 'caer'].includes(e.modo)) e.rumboQuiere = Math.PI;
+  else if (e.modo === 'resbalar') e.rumboQuiere = 0;
+  else if (e.modo === 'celebrar') e.rumboQuiere = Math.atan2(camera.position.x - e.raiz.position.x, camera.position.z - e.raiz.position.z);
+  const dif = Math.atan2(Math.sin(e.rumboQuiere - e.rumbo), Math.cos(e.rumboQuiere - e.rumbo));
+  e.rumbo += dif * (dt >= 1 ? 1 : 1 - Math.pow(0.006, dt)); // gira con naturalidad, no de golpe
+  e.raiz.rotation.y = e.rumbo;
+}
+function moverEscalador(dt) {
+  const e = esc_;
+  const congelado = reloj < estado.congeladoHasta;
+  // el streamer también puede andar con WASD (cuesta arriba se avanza despacio: lo gordo lo hacen los regalos)
+  e.pasos = 0;
+  const libre = !congelado && estado.fase !== 'victoria' && !['cohete', 'globo', 'caer', 'resbalar', 'golpe', 'celebrar'].includes(e.modo);
+  // velocidad deseada con WASD; arranca y frena con inercia (nada de pararse en seco)
+  let tx = 0, tz = 0;
+  if (libre && teclasMov.size) {
+    const iz = (pulsada('adelante') ? 1 : 0) - (pulsada('atras') ? 1 : 0);
+    const ix = (pulsada('derecha') ? 1 : 0) - (pulsada('izquierda') ? 1 : 0);
+    if (ix || iz) {
+      const sg = Math.sin(cam.giro), cg = Math.cos(cam.giro);
+      let mx = -sg * iz + cg * ix, mz = -cg * iz - sg * ix;
+      const l = Math.hypot(mx, mz); mx /= l; mz /= l;
+      // «correr siempre» (menú → Controles): corre sin tocar nada y con la tecla de correr anda
+      const corre = controles.correrSiempre ? !pulsada('correr') : pulsada('correr');
+      const rapidez = corre ? 5.2 : 1.6;
+      tx = mx * rapidez; tz = mz * rapidez;
+    }
+  }
+  const acel = 1 - Math.pow(tx || tz ? 0.02 : 0.004, dt);
+  e.vx = (e.vx || 0) + (tx - (e.vx || 0)) * acel;
+  e.vz = (e.vz || 0) + (tz - (e.vz || 0)) * acel;
+  if (!libre) { e.vx = 0; e.vz = 0; }
+  // llegando a la cima se centra solo en el sendero (para la foto con la bandera)
+  if (e.dist > CAMINO.total - 25 && !(tx || tz)) e.lado *= Math.pow(0.4, dt);
+  const vW = Math.hypot(e.vx, e.vz);
+  if (vW > 0.05) {
+    // cuesta arriba cuesta más (lo gordo lo hacen los regalos)
+    const subiendo = -e.vz > 0;
+    const dd = -e.vz * (subiendo ? 0.75 : 1) * dt;
+    e.dist = clamp(e.dist + dd, DIST_MIN, CAMINO.total);
+    e.objetivo = clamp(e.objetivo + dd, -1e9, CAMINO.total);
+    // no se sale del sendero: la nieve de los lados y la cuerda no se atraviesan
+    const lim = SEMI - 0.45;
+    const nuevoLado = e.lado + e.vx * dt;
+    if (Math.abs(nuevoLado) > lim) e.vx *= 0.3;
+    e.lado = clamp(nuevoLado, -lim, lim);
+    if (vW > 0.3) e.rumboQuiere = Math.atan2(e.vx, e.vz);
+    e.pasos = vW > 3.2 ? 6 : 3;
+  }
+  const falta = e.objetivo - e.dist;
+  if (congelado) { e.vel = 0; if (!['caer', 'resbalar'].includes(e.modo)) e.modo = 'congelado'; }
+  if (e.modo === 'congelado' && !congelado) e.modo = 'quieto';
+  if (reloj < e.modoHasta && ['golpe', 'celebrar'].includes(e.modo)) { e.vel = 0; return; }
+  if (['cohete', 'globo'].includes(e.modo) && falta <= 0.3) { e.modo = 'quieto'; cerrarVuelo(); }
+  if (congelado && falta > 0) return;
+  if (Math.abs(falta) < 0.02) {
+    e.vel = 0;
+    if (!['quieto', 'congelado', 'celebrar'].includes(e.modo)) { if (e.modo === 'caer' || e.modo === 'resbalar') { if (e.alturaSalto <= 0) golpeSuelo(); } else e.modo = 'quieto'; }
+    return;
+  }
+  let vmax;
+  if (falta > 0) {
+    // frenada progresiva al llegar (v = raíz de 2·a·distancia), nada de pararse en seco
+    if (e.modo === 'cohete') vmax = Math.min(55, Math.sqrt(2 * 14 * falta) + 1);
+    else if (e.modo === 'globo') vmax = Math.min(22, Math.sqrt(2 * 2.5 * falta) + 0.5);
+    else { e.modo = falta > 12 ? 'correr' : 'andar'; vmax = e.modo === 'correr' ? Math.min(14, 5 + falta * 0.18, Math.sqrt(2 * 4 * falta) + 1.5) : 3; }
+    // aceleración limitada como en la realidad: el cohete empuja ~2 g, los globos poco y las piernas ~4 m/s²
+    const aMax = e.modo === 'cohete' ? 22 : e.modo === 'globo' ? 3 : 4.5;
+    e.vel += clamp((vmax - e.vel) * 3, -aMax * 1.5, aMax) * dt;
+  } else {
+    if (!['caer', 'resbalar'].includes(e.modo)) e.modo = 'resbalar';
+    // cuesta abajo por la nieve: la pendiente le acelera hasta su velocidad límite y el rozamiento
+    // le frena de forma constante justo hasta donde le toca (sin frenazos en seco)
+    const v = Math.max(0, -e.vel);
+    let nv = e.alturaSalto > 0 ? v : Math.min(e.modo === 'caer' ? 45 : 24, v + 5 * dt);
+    nv = Math.min(nv, Math.sqrt(2 * FRENO_NIEVE * -falta) + 0.6);
+    e.vel = -nv;
+  }
+  let paso = e.vel * dt;
+  if (Math.abs(paso) > Math.abs(falta)) paso = falta;
+  e.dist = clamp(e.dist + paso, DIST_MIN, CAMINO.total);
+  if (e.dist <= DIST_MIN && falta < 0) e.objetivo = DIST_MIN;
+  // cuesta infinita: si baja mucho se le sube un tramo idéntico (y al revés al volver)
+  if (-e.dist > Z_SALTO_BAJA) saltoCuesta(1);
+  else if (vueltasBajo > 0 && -e.dist < Z_SALTO_SUBE) saltoCuesta(-1);
+  // polvo de nieve al resbalar
+  if (e.modo === 'resbalar' || e.modo === 'caer') { if (Math.random() < dt * 40) soplo(e.raiz.position.clone().add(new THREE.Vector3(rand(-0.4, 0.4), 0.2, rand(-0.4, 0.4))), 0.6, 0xffffff); }
+  if (e.modo === 'correr' && Math.random() < dt * 8) soplo(e.raiz.position.clone().add(new THREE.Vector3(0, 0.05, 0)), 0.3, 0xffffff);
+}
+// mueve al escalador (y lo que haya alrededor) un tramo REP: +1 = más abajo, -1 = volviendo arriba
+function saltoCuesta(n) {
+  const e = esc_;
+  vueltasBajo = Math.max(0, vueltasBajo + n);
+  e.dist += n * REP; e.objetivo += n * REP;
+  const dy = PEND_BAJO * REP * n, dz = -REP * n;
+  for (const b of bolas) b.d += n * REP;
+  for (const lista of [particulas, brillos]) for (const o of lista) { o.p.y += dy; o.p.z += dz; }
+  for (const t of trozos) { t.m.position.y += dy; t.m.position.z += dz; }
+  for (const o of cosasSalida) o.visible = vueltasBajo === 0;
+  colocarEscalador(0);
+}
+function ponerVueltas(v) { vueltasBajo = v; for (const o of cosasSalida) o.visible = v === 0; }
+// tocar suelo: cuanto más fuerte cae, más nieve levanta y más tiembla la cámara
+function aterrizar(v) {
+  const e = esc_;
+  e.aterrizo = reloj; e.wVuelta = 0;
+  soplo(e.raiz.position.clone().add(new THREE.Vector3(0, 0.1, 0)), 0.6 + Math.min(v, 12) * 0.1, 0xffffff, Math.round(8 + Math.min(v, 12) * 1.5));
+  if (v > 5) { cam.sacudida = Math.max(cam.sacudida, Math.min(0.45, v * 0.035)); explosionNieve(e.raiz.position, Math.round(v * 0.6), 1, 2 + v * 0.25); }
+  sonidos.play(v > 5 ? 'golpe' : 'paso', v > 5 ? 0.6 : 1.6);
+}
+function golpeSuelo() {
+  soplo(esc_.raiz.position.clone().add(new THREE.Vector3(0, 0.3, 0)), 1.6, 0xffffff, 18);
+  sonidos.play('golpe', 0.8);
+  esc_.modo = 'golpe'; esc_.modoHasta = reloj + 1.1; esc_.giro = 0;
+}
+function cerrarVuelo() { esc_.H.cohete.visible = false; quitarGlobos(); }
+
+// =====================================================================
+//  PARTÍCULAS (nieve, humo, chispas) en un solo sistema de puntos
+// =====================================================================
+const MAX_P = 4000;
+const particulas = [];
+const geoP = new THREE.BufferGeometry();
+const pPos = new Float32Array(MAX_P * 3), pCol = new Float32Array(MAX_P * 4), pTam = new Float32Array(MAX_P);
+geoP.setAttribute('position', new THREE.BufferAttribute(pPos, 3).setUsage(THREE.DynamicDrawUsage));
+geoP.setAttribute('color', new THREE.BufferAttribute(pCol, 4).setUsage(THREE.DynamicDrawUsage));
+geoP.setAttribute('tam', new THREE.BufferAttribute(pTam, 1).setUsage(THREE.DynamicDrawUsage));
+const matP = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false,
+  uniforms: { uEscala: { value: 600 } },
+  vertexShader: `attribute float tam; attribute vec4 color; varying vec4 vC; uniform float uEscala;
+    void main(){ vC = color; vec4 mv = modelViewMatrix * vec4(position,1.0); gl_PointSize = tam * uEscala / -mv.z; gl_Position = projectionMatrix * mv; }`,
+  fragmentShader: `varying vec4 vC; void main(){ vec2 q = gl_PointCoord - 0.5; float d = length(q); if (d > 0.5) discard; float a = smoothstep(0.5, 0.0, d); gl_FragColor = vec4(vC.rgb, vC.a * a); }`,
+});
+const puntosP = new THREE.Points(geoP, matP);
+puntosP.frustumCulled = false; puntosP.renderOrder = 5;
+scene.add(puntosP);
+// los que brillan (fuego, chispas, rayo) se suman
+const MAX_B = 2500;
+const brillos = [];
+const geoB = new THREE.BufferGeometry();
+const bPos = new Float32Array(MAX_B * 3), bCol = new Float32Array(MAX_B * 4), bTam = new Float32Array(MAX_B);
+geoB.setAttribute('position', new THREE.BufferAttribute(bPos, 3).setUsage(THREE.DynamicDrawUsage));
+geoB.setAttribute('color', new THREE.BufferAttribute(bCol, 4).setUsage(THREE.DynamicDrawUsage));
+geoB.setAttribute('tam', new THREE.BufferAttribute(bTam, 1).setUsage(THREE.DynamicDrawUsage));
+const matB = matP.clone(); matB.blending = THREE.AdditiveBlending;
+const puntosB = new THREE.Points(geoB, matB);
+puntosB.frustumCulled = false; puntosB.renderOrder = 6;
+scene.add(puntosB);
+function particula(lista, max, o) { if (lista.length >= max) lista.shift(); lista.push(o); return o; }
+const _col = new THREE.Color();
+function soplo(pos, tam = 1, color = 0xffffff, n = 6) {
+  _col.set(color);
+  for (let i = 0; i < n; i++) particula(particulas, MAX_P, { p: pos.clone().add(new THREE.Vector3(rand(-0.3, 0.3) * tam, rand(0, 0.3) * tam, rand(-0.3, 0.3) * tam)), v: new THREE.Vector3(rand(-1, 1) * tam, rand(0.3, 1.5) * tam, rand(-1, 1) * tam), vida: 0, dura: rand(0.6, 1.3), tam: rand(0.4, 0.9) * tam, crece: 1.8, r: _col.r, g: _col.g, b: _col.b, a: 0.8, roce: 2.2, grav: -0.4 });
+}
+function chispa(pos, vel, color, tam = 0.25, dura = 0.6, grav = 0) {
+  _col.set(color);
+  particula(brillos, MAX_B, { p: pos.clone(), v: vel.clone(), vida: 0, dura, tam, crece: 0.2, r: _col.r, g: _col.g, b: _col.b, a: 1, roce: 0.6, grav });
+}
+function moverParticulas(dt) {
+  for (const [lista, pos, col, tam, geo] of [[particulas, pPos, pCol, pTam, geoP], [brillos, bPos, bCol, bTam, geoB]]) {
+    let n = 0;
+    for (let i = lista.length - 1; i >= 0; i--) {
+      const o = lista[i];
+      o.vida += dt;
+      if (o.vida >= o.dura) { lista.splice(i, 1); continue; }
+      o.v.multiplyScalar(Math.pow(1 / (1 + o.roce), dt));
+      o.v.y -= o.grav * dt * 9.8 * 0.2;
+      o.p.addScaledVector(o.v, dt);
+    }
+    for (const o of lista) {
+      const t = o.vida / o.dura;
+      pos[n * 3] = o.p.x; pos[n * 3 + 1] = o.p.y; pos[n * 3 + 2] = o.p.z;
+      col[n * 4] = o.r; col[n * 4 + 1] = o.g; col[n * 4 + 2] = o.b; col[n * 4 + 3] = o.a * (1 - t) * Math.min(1, o.vida * 8);
+      tam[n] = o.tam * (1 + t * o.crece);
+      n++;
+    }
+    geo.setDrawRange(0, n);
+    geo.attributes.position.needsUpdate = true; geo.attributes.color.needsUpdate = true; geo.attributes.tam.needsUpdate = true;
+  }
+}
+
+// copos que caen siempre alrededor de la cámara (más arriba hay más viento)
+const COPOS = 1600;
+const geoCopos = new THREE.BufferGeometry();
+const cPos = new Float32Array(COPOS * 3), cVel = new Float32Array(COPOS);
+for (let i = 0; i < COPOS; i++) { cPos[i * 3] = (Math.random() < 0.5 ? -1 : 1) * rand(2.5, 30); cPos[i * 3 + 1] = rand(-20, 25); cPos[i * 3 + 2] = rand(-30, 30); cVel[i] = rand(0.6, 1.6); }
+geoCopos.setAttribute('position', new THREE.BufferAttribute(cPos, 3));
+const copos = new THREE.Points(geoCopos, new THREE.PointsMaterial({ color: 0xffffff, size: 0.055, transparent: true, opacity: 0.85, depthWrite: false }));
+copos.frustumCulled = false;
+scene.add(copos);
+function moverCopos(dt) {
+  const alto = clamp(esc_.raiz.position.y / ALTO, 0, 1);
+  const viento = 0.6 + alto * 6;
+  for (let i = 0; i < COPOS; i++) {
+    cPos[i * 3 + 1] -= cVel[i] * dt * (1 + alto);
+    cPos[i * 3] += (viento + Math.sin(reloj + i) * 0.4) * dt;
+    cPos[i * 3 + 2] += Math.cos(reloj * 0.7 + i) * 0.4 * dt;
+    if (cPos[i * 3 + 1] < -20) cPos[i * 3 + 1] += 45;
+    if (cPos[i * 3] > 30) cPos[i * 3] -= 60;
+  }
+  geoCopos.attributes.position.needsUpdate = true;
+  copos.position.copy(camera.position);
+}
+
+// ---------- globos (se crean al usarlos) ----------
+let racimo = null;
+function ponerGlobos() {
+  quitarGlobos();
+  racimo = new THREE.Group();
+  const colores = [0xff3d50, 0xf5c445, 0x3d8bff, 0x4fd27a, 0xff7ad9, 0xffffff];
+  for (let i = 0; i < 9; i++) {
+    const g = new THREE.Mesh(new THREE.SphereGeometry(0.42, 24, 18).scale(1, 1.18, 1), new THREE.MeshPhysicalMaterial({ color: colores[i % colores.length], roughness: 0.15, clearcoat: 1, clearcoatRoughness: 0.08, sheen: 0.3 }));
+    const a = (i / 9) * Math.PI * 2, r = i === 0 ? 0 : rand(0.4, 0.75);
+    g.position.set(Math.cos(a) * r, 1.65 + rand(-0.2, 0.5) + (i === 0 ? 0.5 : 0), Math.sin(a) * r);
+    g.castShadow = true;
+    racimo.add(g);
+    const hilo = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 1, 4), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    const desde = new THREE.Vector3(0, 0, 0), hasta = g.position.clone().add(new THREE.Vector3(0, -0.48, 0));
+    hilo.position.copy(desde).lerp(hasta, 0.5); hilo.scale.y = desde.distanceTo(hasta);
+    hilo.lookAt(hasta); hilo.rotateX(Math.PI / 2);
+    racimo.add(hilo);
+  }
+  racimo.position.y = 1.55; esc_.pend = null;
+  esc_.raiz.add(racimo);
+}
+function quitarGlobos() {
+  if (!racimo) return;
+  const r = racimo; racimo = null;
+  r.children.forEach((g) => { if (g.geometry.type === 'SphereGeometry') { const p = new THREE.Vector3(); g.getWorldPosition(p); soplo(p, 0.4, g.material.color.getHex(), 4); } });
+  esc_.raiz.remove(r);
+  sonidos.play('pop');
+}
+
+// =====================================================================
+//  CALIDAD, POSTPROCESO Y BUCLE
+// =====================================================================
+// render con antialiasing (MSAA) dentro del postproceso: bordes limpios aunque haya bloom
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
+composer.addPass(new RenderPass(scene, camera));
+// sombreado de contacto (oclusión ambiental): da volumen donde las cosas tocan la nieve. Solo en Ultra
+const gtao = new GTAOPass(scene, camera, 1, 1);
+gtao.updateGtaoMaterial({ radius: 0.6, distanceExponent: 1.4, thickness: 1.2, scale: 1.1 });
+gtao.blendIntensity = 0.75;
+gtao.enabled = false;
+composer.addPass(gtao);
+const bloom = new UnrealBloomPass(new THREE.Vector2(2, 2), 0.35, 0.4, 1.6);
+composer.addPass(bloom);
+// colores más vivos y con más contraste (estilo dibujos)
+const viveza = new ShaderPass({
+  uniforms: { tDiffuse: { value: null } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: 'uniform sampler2D tDiffuse; varying vec2 vUv; void main(){ vec4 c = texture2D(tDiffuse, vUv); float l = dot(c.rgb, vec3(0.299, 0.587, 0.114)); c.rgb = mix(vec3(l), c.rgb, 1.35); c.rgb = (c.rgb - 0.5) * 1.08 + 0.5; gl_FragColor = c; }',
+});
+
+composer.addPass(new OutputPass());
+composer.addPass(viveza);
+
+let nivel = 'ultra';
+function aplicarCalidad() {
+  const pedida = CFG.calidad || 'auto';
+  nivel = pedida === 'auto' ? (nivelAuto || 'ultra') : pedida;
+  // Ultra: se dibuja por dentro a ~4K y se reduce a la ventana (supermuestreo)
+  const pr = { ultra: Math.min(3, Math.max(2, devicePixelRatio * 1.5)), alta: Math.min(2, devicePixelRatio), media: 1, baja: 0.75 }[nivel] || 1;
+  renderer.setPixelRatio(pr);
+  composer.setPixelRatio(pr);
+  renderer.shadowMap.enabled = nivel !== 'baja';
+  sol.shadow.mapSize.setScalar(nivel === 'ultra' ? 4096 : nivel === 'alta' ? 2048 : 1024);
+  gtao.enabled = nivel === 'ultra';
+  if (sol.shadow.map) { sol.shadow.map.dispose(); sol.shadow.map = null; }
+  bloom.enabled = nivel !== 'baja';
+  ajustar();
+}
+let nivelAuto = null, fpsT = 0, fpsN = 0;
+function medirFps(dt) {
+  if ((CFG.calidad || 'auto') !== 'auto' || estado.fase === 'cargando') return;
+  fpsT += dt; fpsN++;
+  if (fpsT < 4) return;
+  const fps = fpsN / fpsT; fpsT = 0; fpsN = 0;
+  if (fps < 38 && nivel !== 'baja') { nivelAuto = { ultra: 'alta', alta: 'media' }[nivel] || 'baja'; aplicarCalidad(); }
+}
+function ajustar() {
+  const w = innerWidth, h = innerHeight;
+  renderer.setSize(w, h, false);
+  composer.setSize(w, h);
+  // si la tarjeta gráfica no admite un lienzo tan grande, se baja la resolución interna para que no salga recortado
+  const gl = renderer.getContext();
+  if (gl.drawingBufferWidth < Math.floor(w * renderer.getPixelRatio()) - 2 || gl.drawingBufferHeight < Math.floor(h * renderer.getPixelRatio()) - 2) {
+    const pr = Math.min(gl.drawingBufferWidth / w, gl.drawingBufferHeight / h) * 0.98;
+    renderer.setPixelRatio(pr); composer.setPixelRatio(pr);
+    renderer.setSize(w, h, false); composer.setSize(w, h);
+  }
+  camera.aspect = w / h;
+  camera.fov = camera.aspect < 1 ? 62 : 48;
+  camera.updateProjectionMatrix();
+  matP.uniforms.uEscala.value = matB.uniforms.uEscala.value = h * 0.9;
+  ajustarHud();
+}
+function ajustarHud() {
+  for (const e of ['rojo', 'azul']) {
+    const l = $(`#leyenda-${e}`); if (!l) continue;
+    l.style.transform = '';
+    const r = l.getBoundingClientRect();
+    const k = Math.min(1.25, innerHeight / 900 + 0.35, r.height ? (innerHeight * 0.68 - r.top) / r.height : 1);
+    l.style.transform = Math.abs(k - 1) > 0.02 ? `scale(${Math.max(0.45, k)})` : '';
+  }
+}
+addEventListener('resize', ajustar);
+
+// =====================================================================
+//  ANIMACIONES CORTAS Y ETIQUETAS QUE FLOTAN
+// =====================================================================
+const anims = [];
+function animar(dur, fn, fin) { const a = { t: 0, dur, fn, fin }; anims.push(a); fn(0); return a; }
+function esperar(seg, fn) { return animar(seg, () => {}, fn); }
+function moverAnims(dt) {
+  for (let i = anims.length - 1; i >= 0; i--) {
+    const a = anims[i];
+    a.t += dt;
+    const k = Math.min(1, a.t / a.dur);
+    a.fn(k);
+    if (k >= 1) { anims.splice(i, 1); a.fin?.(); }
+  }
+}
+const etiquetas = [];
+const _v = new THREE.Vector3();
+function etiqueta(texto, clase, pos, dur = 1.3) {
+  const el = document.createElement('div');
+  el.className = `etiqueta contorno ${clase}`;
+  el.textContent = texto;
+  $('#etiquetas').appendChild(el);
+  etiquetas.push({ el, pos: pos.clone(), t: 0, dur, dx: rand(-0.4, 0.4) });
+}
+function moverEtiquetas(dt) {
+  for (let i = etiquetas.length - 1; i >= 0; i--) {
+    const e = etiquetas[i];
+    e.t += dt;
+    const k = e.t / e.dur;
+    _v.copy(e.pos); _v.y += k * 1.2; _v.x += e.dx * k;
+    _v.project(camera);
+    e.el.style.left = ((_v.x + 1) / 2 * innerWidth) + 'px';
+    e.el.style.top = ((1 - _v.y) / 2 * innerHeight) + 'px';
+    e.el.style.opacity = k < 0.7 ? 1 : 1 - (k - 0.7) / 0.3;
+    e.el.style.transform = `translate(-50%,-50%) scale(${k < 0.15 ? 0.6 + k / 0.15 * 0.6 : 1.2 - Math.min(0.2, (k - 0.15))})`;
+    if (k >= 1) { e.el.remove(); etiquetas.splice(i, 1); }
+  }
+}
+const cabeza = () => esc_.raiz.position.clone().add(new THREE.Vector3(0, 2.3, 0));
+
+// =====================================================================
+//  MARCADOR (altura, récord, mapa, estados, wins)
+// =====================================================================
+const metrosAhora = () => realAMetros((esc_?.dist || 0) - vueltasBajo * REP);
+let ultimoTextoAltura = '', ultimoEstados = '';
+function pintarAltura() {
+  if (!esc_) return;
+  const meta = Number(E().meta) || 1000;
+  const m = Math.round(metrosAhora());
+  const pct = clamp(m / meta, 0, 1) * 100;
+  const txt = `${fmt(m)} / ${fmt(meta)} m`;
+  if (txt !== ultimoTextoAltura) {
+    ultimoTextoAltura = txt;
+    $('#altura-num').textContent = txt;
+    $('#altura-relleno').style.width = pct + '%';
+    $('#mapa-hecho').style.height = pct + '%';
+    $('#mapa-yo').style.bottom = pct + '%';
+  }
+  $('#altura').classList.toggle('escudo', reloj < estado.escudoHasta);
+  $('#altura').classList.toggle('cima', estado.cima);
+  // récord de altura (se guarda en la app)
+  if (m > (Number(E().record) || 0)) {
+    E().record = m;
+    const r = $('#record');
+    r.querySelector('b').textContent = fmt(m);
+    if (!r.classList.contains('nuevo')) { r.classList.add('nuevo'); setTimeout(() => r.classList.remove('nuevo'), 800); }
+    guardarPronto();
+  }
+  // estados activos
+  const chips = [];
+  if (reloj < estado.escudoHasta) chips.push(`<span class="est escudo">🛡️ Escudo <b>${Math.ceil(estado.escudoHasta - reloj)}</b>s</span>`);
+  if (reloj < estado.multiHasta && estado.multi > 1) chips.push(`<span class="est multi">🎡 Todo ×${estado.multi} <b>${Math.ceil(estado.multiHasta - reloj)}</b>s</span>`);
+  if (reloj < estado.congeladoHasta) chips.push(`<span class="est hielo">🧊 Congelado <b>${Math.ceil(estado.congeladoHasta - reloj)}</b>s</span>`);
+  const h = chips.join('');
+  if (h !== ultimoEstados) { ultimoEstados = h; $('#estados').innerHTML = h; }
+}
+function pintarRecord() { $('#record b').textContent = fmt(Number(E().record) || 0); }
+function pintarWins(sube) {
+  const el = $('#wins');
+  el.style.display = E().ver_wins === false ? 'none' : '';
+  el.innerHTML = `<span class="w-tu"><small>WINS</small><b>${Number(E().wins) || 0}<i class="w-meta">/${metaWins()}</i></b></span>`;
+  if (sube) { el.classList.remove('sube'); void el.offsetWidth; el.classList.add('sube'); }
+}
+let guardando = Promise.resolve(), temporizadorGuardar = 0;
+function guardarWins() {
+  const wins = Number(E().wins) || 0, record = Number(E().record) || 0;
+  guardando = guardando.then(async () => {
+    try {
+      const actual = await (await fetch('/api/config', { cache: 'no-store' })).json();
+      await fetch('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...actual, escalada: { ...(actual.escalada || {}), wins, record } }) });
+    } catch { /* sin servidor: solo en esta sesión */ }
+  });
+}
+function guardarPronto() { clearTimeout(temporizadorGuardar); temporizadorGuardar = setTimeout(guardarWins, 4000); }
+
+// =====================================================================
+//  EFECTOS DE LOS REGALOS
+// =====================================================================
+const metaWins = () => Number(E().meta_wins ?? POR_DEFECTO.meta_wins) || 10;
+const multiplicador = () => (reloj < estado.multiHasta ? estado.multi : 1);
+const enJuego = () => estado.fase === 'jugando' || estado.fase === 'cima';
+function subir(metros, como = 'subir') {
+  const e = esc_;
+  const real = metrosAReal(metros * multiplicador());
+  e.objetivo = clamp(Math.max(e.objetivo, e.dist) + real, DIST_MIN, CAMINO.total);
+  if (como === 'cohete') {
+    e.modo = 'cohete'; e.H.cohete.visible = true; quitarGlobos(); sonidos.play('cohete');
+    cam.sacudida = 0.25; cam.lejos = 1.35;
+  } else if (como === 'globo') {
+    if (e.modo !== 'cohete') { e.modo = 'globo'; ponerGlobos(); sonidos.play('globo'); cam.lejos = 1.2; }
+  } else sonidos.play('subir');
+  etiqueta(`+${fmt(metros * multiplicador())} m`, 'azul', cabeza());
+}
+// los saboteadores chocan con el escudo
+function bloqueado() {
+  if (reloj >= estado.escudoHasta) return false;
+  sonidos.play('bloqueo');
+  etiqueta('¡BLOQUEADO!', 'azul', cabeza());
+  const s = esc_.H.escudo;
+  animar(0.45, (k) => { s.scale.setScalar(1 + Math.sin(k * Math.PI) * 0.25); s.material.emissiveIntensity = 0.5 + Math.sin(k * Math.PI) * 2.5; });
+  return true;
+}
+// cada golpe: [velocidad hacia abajo m/s, velocidad hacia arriba m/s, volteretas]
+// (si le revientan los globos o le apagan el cohete en el aire, además cae desde donde esté)
+const GOLPES = { bajar: [7, 1.6, 0], bola: [8, 5.2, -1], rayo: [9, 6.4, -1], avalancha: [16, 3.4, -2] };
+function bajar(metros, como = 'bajar', vGolpe = 0) {
+  const e = esc_;
+  metros *= multiplicador(); // la ruleta también multiplica lo que le quitan
+  if (e.modo === 'cohete' || e.modo === 'globo') { e.modo = 'quieto'; cerrarVuelo(); }
+  e.objetivo = clamp(Math.min(e.objetivo, e.dist) - metrosAReal(metros), -1e9, CAMINO.total); // sin fondo: cuesta infinita
+  e.modo = como === 'bajar' ? 'resbalar' : 'caer';
+  e.giro = 0;
+  const [vh, vy, vueltas] = GOLPES[como] || GOLPES.bajar;
+  const resto = Math.max(0, e.dist - e.objetivo);
+  e.vel = -Math.min(Math.max(vh, vGolpe), Math.sqrt(2 * FRENO_NIEVE * resto) + 0.6, 40);
+  e.alturaSalto = Math.max(e.alturaSalto, 0.01); e.vSalto = vy;
+  e.wVuelta = vueltas * 2 * Math.PI / (2 * vy / G); e.vx = e.vz = 0;
+  if (como === 'bajar') sonidos.play('resbalon');
+  etiqueta(`−${fmt(metros)} m`, 'rojo', cabeza());
+  $('#altura').classList.remove('baja'); void $('#altura').offsetWidth; $('#altura').classList.add('baja');
+}
+function ponerEscudo(seg) {
+  estado.escudoHasta = Math.max(reloj, estado.escudoHasta) + seg;
+  const s = esc_.H.escudo;
+  if (!s.visible) { s.visible = true; animar(0.5, (k) => s.scale.setScalar(Math.max(0.01, 1 - (1 - k) ** 3))); }
+  sonidos.play('escudo');
+  etiqueta(`🛡️ +${seg} s`, 'azul', cabeza());
+}
+function congelar(seg) {
+  estado.congeladoHasta = Math.max(reloj, estado.congeladoHasta) + seg;
+  const h = esc_.H.hielo;
+  if (!h.visible) { h.visible = true; animar(0.35, (k) => h.scale.set(1, Math.max(0.01, k), 1)); }
+  if (esc_.modo === 'cohete' || esc_.modo === 'globo') { cerrarVuelo(); esc_.objetivo = esc_.dist; }
+  sonidos.play('hielo');
+  etiqueta(`🧊 ${seg} s`, 'rojo', cabeza());
+  for (let i = 0; i < 20; i++) chispa(esc_.raiz.position.clone().add(new THREE.Vector3(0, 1, 0)), new THREE.Vector3(rand(-3, 3), rand(0, 4), rand(-3, 3)), 0xbfe8ff, 0.18, 0.7, 1);
+}
+
+// ---------- bola de nieve gigante que baja rodando por el camino ----------
+const bolas = [];
+const geoBolaG = (() => {
+  const g = new THREE.IcosahedronGeometry(1, 5);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) { const v = new THREE.Vector3().fromBufferAttribute(p, i); v.multiplyScalar(1 + fbm(v.x * 2, v.y * 2, v.z * 2, 3) * 0.12); p.setXYZ(i, v.x, v.y, v.z); }
+  g.computeVertexNormals();
+  return g;
+})();
+const matBolaG = nieveBrillante(new THREE.MeshStandardMaterial({ color: 0xf3f6fb, roughness: 0.75 }), 1.2);
+function bolaGigante(metros) {
+  const malla = new THREE.Mesh(geoBolaG, matBolaG);
+  malla.castShadow = true;
+  scene.add(malla);
+  const d0 = Math.min(CAMINO.total, esc_.dist + 34);
+  bolas.push({ malla, d: d0, r: 0.9, rNat: 0.9, rExtra: 0, metros, vel: 4, x: esc_.lado, y: 0, vy: 0 });
+  sonidos.play('bola');
+  cam.lejos = 1.3;
+}
+function moverBolas(dt) {
+  const e = esc_;
+  for (let i = bolas.length - 1; i >= 0; i--) {
+    const b = bolas[i];
+    // rueda cuesta abajo: la gravedad la acelera (esfera maciza: 5/7 · g · seno de la pendiente),
+    // la nieve y el aire la frenan un poco
+    caminoEn(b.d + 0.5, _c1); caminoEn(b.d - 0.5, _c2);
+    const sen = (_c1.y - _c2.y) / Math.hypot(_c1.y - _c2.y, _c1.z - _c2.z);
+    b.vel = clamp(b.vel + (G * sen * 5 / 7 - 0.35 - 0.0015 * b.vel * b.vel) * dt, 2, 30);
+    b.d -= b.vel * dt;
+    // va cogiendo nieve: crece según lo que rueda (y pesa más)
+    b.rNat = Math.min(2.2, Math.sqrt(b.rNat * b.rNat + 0.045 * b.vel * dt));
+    // si va colgado de los globos, la bola se hace enorme (rápido, a la vista) para llegar hasta él
+    if (e.modo === 'globo' || (e.volando > 0.8 && b.rExtra > 0)) {
+      const necesario = clamp((e.volando + 2.2) / 2, 0.9, 4);
+      if (necesario > b.rExtra) b.rExtra = Math.min(necesario, b.rExtra + 2.4 * dt);
+    }
+    b.r = Math.max(b.rNat, b.rExtra);
+    // el sendero está algo abombado: la bola se va hacia donde está el escalador
+    b.x += clamp(e.lado - b.x, -1, 1) * 1.2 * dt;
+    puntoCamino(Math.max(DIST_MIN, b.d), _p); marcoCamino(Math.max(DIST_MIN, b.d), _ad, _fu);
+    // botes pequeños en los baches
+    b.vy -= G * dt; b.y += b.vy * dt;
+    if (b.y <= 0) { b.y = 0; b.vy = b.vel > 8 && Math.random() < dt * 3 ? rand(1, 2.5) : 0; }
+    b.malla.position.set(b.x, _p.y + b.r + b.y, _p.z);
+    b.malla.scale.setScalar(b.r);
+    const eje = _q.crossVectors(_ad, new THREE.Vector3(0, 1, 0)).normalize();
+    b.malla.rotateOnWorldAxis(eje, (b.vel * dt) / b.r); // rueda sin deslizar: gira v/r
+    if (Math.random() < dt * 30) soplo(_p.clone().setX(b.x).add(new THREE.Vector3(0, 0.3, 0)), 1, 0xffffff, 3);
+    cam.sacudida = Math.max(cam.sacudida, 0.03 + b.vel * 0.002);
+    const escudo = reloj < estado.escudoHasta && enJuego();
+    const contacto = Math.hypot(b.d - e.dist, b.x - e.lado) <= b.r + (escudo ? 1.5 : 0.35);
+    if (contacto || b.d <= DIST_MIN) {
+      scene.remove(b.malla); bolas.splice(i, 1);
+      // la bola revienta en trozos de nieve que salen despedidos y ruedan
+      _ad.multiplyScalar(-b.vel);
+      for (let k = 0; k < 18; k++) {
+        const dir = new THREE.Vector3(rand(-1, 1), rand(0, 1), rand(-1, 1)).normalize();
+        trozo(b.malla.position.clone().addScaledVector(dir, b.r * 0.7), _ad.clone().multiplyScalar(escudo ? -0.3 : 0.45).addScaledVector(dir, rand(2, 6)).add(new THREE.Vector3(0, rand(1, 4), 0)), rand(0.15, 0.4) * b.r);
+      }
+      soplo(b.malla.position, 2, 0xffffff, 26);
+      sonidos.play('golpe', 1.4);
+      cam.sacudida = 0.6;
+      // el golpe le transmite parte de la velocidad de la bola (cuanto más grande y rápida, más lejos sale)
+      if (!bloqueado() && enJuego() && contacto) bajar(b.metros, 'bola', b.vel * Math.min(1, b.r / 1.6));
+      esperar(2.5, () => { if (!bolas.length) cam.lejos = 1; });
+    }
+  }
+}
+// ---------- trozos de nieve con física: caen, rebotan poco (es nieve), ruedan y se derriten ----------
+const trozos = [];
+const geoTrozo = (() => { const g = new THREE.IcosahedronGeometry(1, 1); const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const v = new THREE.Vector3().fromBufferAttribute(p, i); v.multiplyScalar(0.8 + hash3(Math.round(v.x * 9), Math.round(v.y * 9), Math.round(v.z * 9)) * 0.4); p.setXYZ(i, v.x, v.y, v.z); } g.computeVertexNormals(); return g; })();
+function trozo(pos, vel, tam) {
+  if (trozos.length >= 90) { const t = trozos.shift(); scene.remove(t.m); }
+  const m = new THREE.Mesh(geoTrozo, matBolaG);
+  m.scale.setScalar(tam); m.position.copy(pos); m.castShadow = true; m.rotation.set(rand(0, 6), rand(0, 6), rand(0, 6));
+  scene.add(m);
+  trozos.push({ m, v: vel, w: new THREE.Vector3(rand(-8, 8), rand(-8, 8), rand(-8, 8)), tam, vida: 0, dura: rand(3, 5) });
+}
+function explosionNieve(pos, n, vMin, vMax) {
+  for (let i = 0; i < n; i++) { const a = rand(0, Math.PI * 2), s = rand(1, 3); trozo(pos.clone().add(new THREE.Vector3(Math.cos(a) * 0.5, 0.3, Math.sin(a) * 0.5)), new THREE.Vector3(Math.cos(a) * s, rand(vMin, vMax), Math.sin(a) * s), rand(0.12, 0.3)); }
+}
+const sueloEn = (x, z) => alturaSuelo(x, z, z > 0 ? yBajo(z) : yCaminoT(Math.min(1, -z / LARGO)));
+function moverTrozos(dt) {
+  const h = Math.min(dt, 0.05);
+  for (let i = trozos.length - 1; i >= 0; i--) {
+    const t = trozos[i];
+    t.vida += dt;
+    t.v.y -= G * h;
+    t.v.multiplyScalar(1 - 0.08 * h); // rozamiento del aire
+    t.m.position.addScaledVector(t.v, h);
+    const r = t.tam * (t.vida > t.dura ? Math.max(0.01, 1 - (t.vida - t.dura) / 0.8) : 1);
+    const suelo = sueloEn(t.m.position.x, t.m.position.z) + r * 0.7;
+    if (t.m.position.y < suelo) {
+      t.m.position.y = suelo;
+      t.v.y = t.v.y < -2 ? -t.v.y * 0.25 : 0; // la nieve casi no rebota
+      const roce = Math.pow(0.08, h);        // en el suelo frena rápido
+      t.v.x *= roce; t.v.z *= roce;
+      // rueda en vez de girar en el aire: giro = velocidad / radio
+      t.w.set(t.v.z / r, t.w.y * roce, -t.v.x / r);
+      if (Math.abs(t.m.position.x) > SEMI + 0.2) t.v.x -= Math.sign(t.m.position.x) * 6 * h; // los bancos de nieve la devuelven
+    }
+    t.m.rotation.x += t.w.x * h; t.m.rotation.y += t.w.y * h; t.m.rotation.z += t.w.z * h;
+    t.m.scale.setScalar(r);
+    if (t.vida > t.dura + 0.8) { scene.remove(t.m); trozos.splice(i, 1); }
+  }
+}
+// ---------- rayo ----------
+const destello = Object.assign(document.createElement('div'), { id: 'destello' });
+destello.style.cssText = 'position:fixed;inset:0;pointer-events:none;background:#dfe9ff;opacity:0;z-index:3;mix-blend-mode:screen';
+document.body.appendChild(destello);
+const luzRayo = new THREE.PointLight(0xbfd6ff, 0, 60, 1.2);
+scene.add(luzRayo);
+function rayo(metros) {
+  const fin = esc_.raiz.position.clone().add(new THREE.Vector3(0, 1.2, 0));
+  const ini = fin.clone().add(new THREE.Vector3(rand(-8, 8), 70, rand(-8, 8)));
+  const pts = [];
+  for (let i = 0; i <= 22; i++) {
+    const t = i / 22;
+    const p = ini.clone().lerp(fin, t);
+    if (i > 0 && i < 22) p.add(new THREE.Vector3(rand(-1, 1), 0, rand(-1, 1)).multiplyScalar(2.2 * Math.sin(t * Math.PI)));
+    pts.push(p);
+  }
+  const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.5, 3, 5), toneMapped: false, transparent: true });
+  const tubo = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.1), 120, 0.09, 6), mat);
+  scene.add(tubo);
+  luzRayo.position.copy(fin).add(new THREE.Vector3(0, 6, 0));
+  sonidos.play('rayo');
+  animar(0.55, (k) => {
+    const f = k < 0.5 ? (Math.random() > 0.3 ? 1 : 0.2) : 1 - k;
+    mat.opacity = f; luzRayo.intensity = 4000 * f;
+    destello.style.opacity = String(0.75 * f * (1 - k));
+  }, () => { scene.remove(tubo); tubo.geometry.dispose(); luzRayo.intensity = 0; destello.style.opacity = '0'; });
+  esperar(0.12, () => {
+    cam.sacudida = 0.5;
+    for (let i = 0; i < 40; i++) chispa(fin, new THREE.Vector3(rand(-6, 6), rand(1, 8), rand(-6, 6)), elegir([0xffe08a, 0xbfd6ff, 0xffffff]), 0.2, rand(0.4, 0.9), 2);
+    explosionNieve(esc_.raiz.position, 12, 3, 7);
+    if (!bloqueado() && enJuego()) { bajar(metros, 'rayo'); soplo(fin, 1.2, 0x333333, 14); }
+  });
+}
+
+// ---------- avalancha: una ola de nieve baja por la ladera ----------
+function avalancha(metros) {
+  sonidos.play('avalancha');
+  cam.lejos = 1.45;
+  const dur = 2.2;
+  const base = esc_.dist;
+  animar(dur, (k) => {
+    cam.sacudida = Math.max(cam.sacudida, 0.15 + k * 0.35);
+    const frente = base + 40 * (1 - k);
+    for (let i = 0; i < 6; i++) {
+      const d = clamp(frente + rand(0, 10), DIST_MIN, CAMINO.total);
+      puntoCamino(d, _p); marcoCamino(d, _ad, _fu);
+      const lado = rand(-ANCHO_CAMINO, ANCHO_CAMINO + 2);
+      const pos = _p.clone().addScaledVector(_fu, lado).add(new THREE.Vector3(0, rand(0, 3 + k * 2), 0));
+      particula(particulas, MAX_P, { p: pos, v: _ad.clone().multiplyScalar(-rand(10, 18)).add(new THREE.Vector3(0, rand(-1, 2), 0)), vida: 0, dura: rand(0.8, 1.4), tam: rand(1.5, 3.2), crece: 1.4, r: 1, g: 1, b: 1, a: 0.85, roce: 0.6, grav: 0.2 });
+    }
+  }, () => {
+    cam.sacudida = 0.7;
+    for (let i = 0; i < 22; i++) trozo(esc_.raiz.position.clone().add(new THREE.Vector3(rand(-SEMI, SEMI), rand(0.5, 2.5), rand(-6, -1))), new THREE.Vector3(rand(-1.5, 1.5), rand(0, 3), rand(9, 16)), rand(0.15, 0.5));
+    if (!bloqueado() && enJuego()) bajar(metros, 'avalancha');
+    esperar(2.5, () => { cam.lejos = 1; });
+  });
+}
+
+// ---------- ruleta: multiplica las subidas un rato ----------
+// ×10 en un solo sector: sale la mitad de veces que el ×5 (que tiene dos)
+const SECTORES = [2, 3, 2, 5, 2, 3, 2, 5, 2, 10];
+const ANG_SECTOR = 360 / SECTORES.length;
+// colores navideños por premio: ×2 rojo / verde, ×3 azul hielo, ×5 oro
+const COLOR_SECTOR = (x, i) => x === 10 ? ['#ffb8ff', '#c21fd6', '#4d0a66'] : x === 5 ? ['#fff1a8', '#f4b51c', '#a96a00'] : x === 3 ? ['#bfe6ff', '#2f8bff', '#123f9e'] : i % 4 === 0 ? ['#ff8a8a', '#e0202e', '#7e0a14'] : ['#9ef0b0', '#22a24c', '#0b5a26'];
+let ruletaGiro = 0, ruletaGirando = false;
+(function pintarRuleta() {
+  const cv = $('#ruleta-gira'), g = cv.getContext('2d'), R = cv.width / 2;
+  g.translate(R, R);
+  SECTORES.forEach((x, i) => {
+    // el sector i va de i·ANG a (i+1)·ANG grados, medidos desde arriba en el sentido del reloj
+    const a0 = (i * ANG_SECTOR - 90) * Math.PI / 180, a1 = ((i + 1) * ANG_SECTOR - 90) * Math.PI / 180;
+    const [c1, c2, c3] = COLOR_SECTOR(x, i);
+    const gr = g.createRadialGradient(0, 0, R * 0.1, 0, 0, R);
+    gr.addColorStop(0, c1); gr.addColorStop(0.45, c2); gr.addColorStop(1, c3);
+    g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, R, a0, a1); g.closePath(); g.fillStyle = gr; g.fill();
+    // rayitas de brillo en el sector
+    g.save(); g.clip(); g.globalAlpha = 0.12; g.fillStyle = '#fff';
+    for (let k = 0; k < 3; k++) { const a = a0 + (a1 - a0) * (0.25 + k * 0.25); g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, R, a - 0.02, a + 0.02); g.fill(); }
+    g.restore();
+    // texto ×N mirando hacia fuera
+    g.save(); g.rotate((a0 + a1) / 2 + Math.PI / 2);
+    g.font = `italic 900 ${x === 10 ? 58 : x === 5 ? 76 : 68}px Georgia, serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.lineWidth = 14; g.strokeStyle = 'rgba(40,10,0,.85)'; g.lineJoin = 'round'; g.strokeText('×' + x, 0, -R * 0.64);
+    g.fillStyle = x === 10 ? '#ffe6ff' : x === 5 ? '#fff8d0' : '#ffffff'; g.fillText('×' + x, 0, -R * 0.64);
+    g.restore();
+  });
+  // separadores dorados con remaches
+  for (let i = 0; i < SECTORES.length; i++) {
+    const a = (i * ANG_SECTOR - 90) * Math.PI / 180;
+    g.strokeStyle = '#ffd76a'; g.lineWidth = 7; g.beginPath(); g.moveTo(0, 0); g.lineTo(Math.cos(a) * R, Math.sin(a) * R); g.stroke();
+    g.fillStyle = '#fff3b0'; g.beginPath(); g.arc(Math.cos(a) * R * 0.9, Math.sin(a) * R * 0.9, 9, 0, Math.PI * 2); g.fill();
+  }
+  // aro interior
+  g.strokeStyle = 'rgba(255,215,106,.9)'; g.lineWidth = 8; g.beginPath(); g.arc(0, 0, R * 0.3, 0, Math.PI * 2); g.stroke();
+  // bombillas del marco
+  $('#ruleta-luces').innerHTML = Array.from({ length: 16 }, (_, i) => `<span style="transform:rotate(${i * 22.5}deg) translateY(-6.62em)"></span>`).join('');
+})();
+function ruleta(seg) {
+  if (ruletaGirando) { estado.multiHasta += seg; return; }
+  ruletaGirando = true;
+  const el = $('#ruleta'), rueda = $('#ruleta-gira'), res = $('#ruleta-res'), aguja = $('#ruleta .r-aguja');
+  el.classList.remove('oculto'); el.classList.add('girando'); res.innerHTML = ''; res.classList.remove('sale');
+  const i = Math.floor(Math.random() * SECTORES.length);
+  const centro = i * ANG_SECTOR + ANG_SECTOR / 2;
+  const desde = ruletaGiro;
+  const hasta = desde + 360 * 6 + ((360 - centro) - (desde % 360) + 720) % 360 + rand(-ANG_SECTOR * 0.35, ANG_SECTOR * 0.35);
+  const DURA = 4.2, t0 = performance.now();
+  sonidos.play('ruleta');
+  let ultimoSector = Math.floor(desde / ANG_SECTOR);
+  // giro con frenada larga; la aguja da un golpecito cada vez que pasa una separación
+  const mover = () => {
+    const t = Math.min(1, (performance.now() - t0) / 1000 / DURA);
+    const k = 1 - Math.pow(1 - t, 4);
+    ruletaGiro = desde + (hasta - desde) * k;
+    rueda.style.transform = `rotate(${ruletaGiro}deg)`;
+    const s = Math.floor(ruletaGiro / ANG_SECTOR);
+    if (s !== ultimoSector) { ultimoSector = s; aguja.classList.remove('tic'); void aguja.getBoundingClientRect(); aguja.classList.add('tic'); }
+    if (t < 1) setTimeout(mover, 16);
+  };
+  mover();
+  setTimeout(() => {
+    const x = SECTORES[i];
+    el.classList.remove('girando');
+    estado.multi = x;
+    estado.multiHasta = Math.max(reloj, estado.multiHasta) + seg;
+    res.innerHTML = `¡<b>×${x}</b> durante ${seg} s!`; res.classList.add('sale');
+    sonidos.play('premio');
+    // chispas doradas alrededor del elfo para celebrarlo
+    if (esc_) for (let n = 0; n < 24; n++) chispa(esc_.raiz.position.clone().add(new THREE.Vector3(0, 1.2, 0)), new THREE.Vector3(rand(-3, 3), rand(2, 6), rand(-3, 3)), x === 5 ? 0xffd23a : x === 3 ? 0x6fc4ff : 0xff5a6a, 0.22, 1.1, 6);
+    setTimeout(() => { el.classList.add('oculto'); ruletaGirando = false; }, 2600);
+  }, DURA * 1000 + 150);
+}
+
+// =====================================================================
+//  LA CIMA: cuenta atrás, victoria y vuelta al campamento
+// =====================================================================
+function actualizarCima(dt) {
+  if (estado.fase === 'victoria' || estado.fase === 'cargando') return;
+  const arriba = esc_.dist >= CAMINO.total - 0.3 && esc_.objetivo >= CAMINO.total - 0.3;
+  if (arriba && !estado.cima) {
+    estado.cima = true; estado.fase = 'cima';
+    estado.cuenta = Math.max(3, Math.round(Number(E().aguantar) || 30)); estado.ultimoSeg = -1;
+    sonidos.play('premio');
+    pintarCuenta();
+  } else if (!arriba && estado.cima) {
+    estado.cima = false; estado.fase = 'jugando';
+    $('#cuenta').classList.add('oculto');
+    etiqueta('¡LE HAN BAJADO DE LA CIMA!', 'rojo', cabeza(), 1.8);
+  }
+  if (!estado.cima || estado.pausa) return;
+  // últimos 5 segundos: el reloj va frenando para dar tensión (como en el árbol: esos 5 s duran unos 7,5 s)
+  const ritmo = estado.cuenta < 5 ? Math.max(0.417, 1 - 0.1166 * (5 - estado.cuenta)) : 1;
+  estado.cuenta -= dt * ritmo;
+  if (estado.cuenta <= 0) { $('#cuenta').classList.add('oculto'); victoria(); return; }
+  pintarCuenta();
+}
+function pintarCuenta() {
+  const el = $('#cuenta');
+  el.classList.remove('oculto');
+  const seg = Math.max(0, Math.ceil(estado.cuenta));
+  if (seg === estado.ultimoSeg) return;
+  const primera = estado.ultimoSeg === -1;
+  estado.ultimoSeg = seg;
+  el.classList.toggle('final', seg <= 5);
+  const n = el.querySelector('.c-num');
+  n.textContent = seg;
+  n.classList.remove('late'); void n.offsetWidth; n.classList.add('late');
+  if (!primera) sonidos.play('tic', seg <= 5);
+}
+let fuegos = 0;
+function victoria() {
+  estado.fase = 'victoria'; estado.cima = false;
+  E().wins = (Number(E().wins) || 0) + 1;
+  pintarWins(true); guardarWins();
+  esc_.modo = 'celebrar'; esc_.modoHasta = reloj + 999;
+  sonidos.play('victoria');
+  fuegos = 7;
+  mostrarBanner();
+  const espera = Math.max(4, Number(E().reinicio_segundos) || 8);
+  esperar(espera, () => volverAlCampamento());
+}
+function lanzarFuego() {
+  const centro = cimaCentro.clone().add(new THREE.Vector3(rand(-16, 16), rand(12, 24), rand(-22, 2)));
+  const color = elegir([0xff4d5e, 0xffd76a, 0x4d9bff, 0x7dff9a, 0xff7ad9, 0xffffff]);
+  for (let i = 0; i < 110; i++) {
+    const v = new THREE.Vector3(rand(-1, 1), rand(-1, 1), rand(-1, 1)).normalize().multiplyScalar(rand(9, 13));
+    chispa(centro, v, color, 0.5, rand(1.2, 1.9), 1.2);
+  }
+  sonidos.play('fuegos');
+}
+function mostrarBanner() {
+  const b = $('#banner');
+  const top = [...ranking.ayuda.entries()].sort((a, c) => c[1] - a[1])[0];
+  const confeti = Array.from({ length: 46 }, (_, i) => {
+    const color = i % 3 === 0 ? '#f5c445' : i % 3 === 1 ? '#4d9bff' : '#fff0d6';
+    return `<i style="left:${(i * 37) % 100}%;background:${color};animation-delay:${(i % 12) * 0.12}s;animation-duration:${2.4 + (i % 5) * 0.35}s;--giro:${(i % 2 ? 1 : -1) * (360 + i * 25)}deg;--dx:${((i * 53) % 60) - 30}px"></i>`;
+  }).join('');
+  b.innerHTML = `
+    <div class="b-velo"></div><div class="b-confeti">${confeti}</div>
+    <div class="tj">
+      <div class="tj-titulo contorno">¡Cima conquistada!</div>
+      <div class="tj-sub contorno">🏔️ ${fmt(Number(E().meta) || 1000)} metros</div>
+      <div class="tj-wins">Wins: ${Number(E().wins) || 0}/${metaWins()}</div>
+      ${top ? `<div class="tj-mvp">⭐ MVP: <b>${esc(top[0])}</b> <small>${top[1]} 🪙</small></div>` : ''}
+    </div>`;
+  b.className = 'cima';
+}
+function volverAlCampamento() {
+  $('#banner').className = 'oculto';
+  $('#cuenta').classList.add('oculto');
+  cerrarVuelo();
+  for (const b of bolas) scene.remove(b.malla);
+  bolas.length = 0;
+  estado.escudoHasta = estado.congeladoHasta = estado.multiHasta = 0;
+  esc_.H.escudo.visible = false; esc_.H.hielo.visible = false;
+  ponerVueltas(0);
+  esc_.dist = esc_.objetivo = 0; esc_.vel = 0; esc_.modo = 'quieto'; esc_.modoHasta = 0; esc_.lado = 0; esc_.vx = esc_.vz = 0; esc_.rumbo = esc_.rumboQuiere = Math.PI;
+  estado.cima = false; estado.fase = 'jugando';
+  cam.lejos = 1;
+  colocarEscalador(1);
+  actualizarCamara(1, true);
+  guardarWins();
+}
+function actualizarEstados(dt) {
+  const H = esc_.H;
+  if (H.escudo.visible) {
+    if (reloj >= estado.escudoHasta) { H.escudo.visible = false; }
+    else { H.escudo.rotation.y += dt * 0.6; H.escudo.material.opacity = 0.18 + Math.sin(reloj * 4) * 0.05 + (estado.escudoHasta - reloj < 2 ? (Math.sin(reloj * 20) > 0 ? 0.12 : -0.1) : 0); }
+  }
+  if (H.hielo.visible && reloj >= estado.congeladoHasta) {
+    H.hielo.visible = false;
+    sonidos.play('hielo');
+    for (let i = 0; i < 26; i++) chispa(esc_.raiz.position.clone().add(new THREE.Vector3(rand(-0.4, 0.4), rand(0.2, 2), rand(-0.4, 0.4))), new THREE.Vector3(rand(-4, 4), rand(0, 5), rand(-4, 4)), 0xdff4ff, 0.15, 0.8, 2);
+  }
+  // fuego del cohete
+  if (H.cohete.visible) {
+    H.fuegoCohete.forEach((f) => { f.scale.set(1, 0.8 + Math.random() * 0.6, 1); f.getWorldPosition(_v); _v.y -= 0.35; chispa(_v, new THREE.Vector3(rand(-0.6, 0.6), rand(-7, -4), rand(-0.6, 0.6)), elegir([0xffb050, 0xff7a30, 0xffe08a]), 0.22, 0.35, 0); });
+    if (Math.random() < dt * 25) soplo(_v, 0.5, 0xcccccc, 1);
+    if (esc_.modo !== 'cohete') H.cohete.visible = false;
+  }
+  if (estado.fase === 'victoria' && fuegos > 0 && Math.random() < dt * 2.2) { fuegos--; lanzarFuego(); }
+  if (estado.fase === 'victoria' && Math.random() < dt * 1.2 && fuegos <= 0) lanzarFuego();
+}
+
+// =====================================================================
+//  REGALOS
+// =====================================================================
+const ranking = { sabotaje: new Map(), ayuda: new Map() };
+let imagenesRegalos = {};
+async function cargarImagenesRegalos() {
+  try { const r = await fetch('/api/imagenes-regalos', { cache: 'no-store' }); if (r.ok) { imagenesRegalos = await r.json() || {}; pintarLeyenda(); } } catch { /* emojis */ }
+}
+function imagenRegalo(clave, r = {}) {
+  const url = imagenesRegalos[String(clave).toLowerCase()] || (r.id && imagenesRegalos['id:' + r.id]);
+  if (typeof url === 'string' && url.startsWith('https://')) return url;
+  if (r.img && /^https:\/\/[a-z0-9.-]+\.tiktokcdn(-[a-z]+)?\.com\//.test(r.img)) return r.img;
+  return r.img && /^[a-z0-9-]+$/.test(r.img) ? `/assets/regalos/${r.img}.png` : null;
+}
+function icono(clave, r) {
+  const url = imagenRegalo(clave, r);
+  const emoji = esc(r.emoji || '🎁');
+  return url ? `<img src="${esc(url)}" alt="${emoji}" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'emoji',textContent:${esc(JSON.stringify(r.emoji || '🎁'))}}))">` : `<span class="emoji">${emoji}</span>`;
+}
+function popup(html, equipo, grande, clave) {
+  const cont = $('#popups');
+  const viejo = clave && [...cont.children].find((x) => x.dataset.clave === clave && !x.classList.contains('sale'));
+  if (viejo) {
+    viejo.innerHTML = html;
+    viejo.classList.remove('suma'); void viejo.offsetWidth; viejo.classList.add('suma');
+    clearTimeout(viejo._t);
+    viejo._t = setTimeout(() => { viejo.classList.add('sale'); setTimeout(() => viejo.remove(), 400); }, grande ? 2800 : 1900);
+    return;
+  }
+  const el = document.createElement('div');
+  if (clave) el.dataset.clave = clave;
+  el.className = `popup contorno ${equipo}${grande ? ' grande' : ''}`;
+  el.innerHTML = html;
+  cont.prepend(el);
+  while (cont.children.length > 3) cont.lastChild.remove();
+  el._t = setTimeout(() => { el.classList.add('sale'); setTimeout(() => el.remove(), 400); }, grande ? 2800 : 1700);
+}
+const combos = new Map();
+function pintarLeyenda() {
+  const cols = { sabotaje: [], ayuda: [] };
+  for (const [clave, r] of Object.entries(E().regalos || {})) {
+    const a = ACCIONES[r.accion];
+    if (!a) continue;
+    cols[a.bando].push({ v: Number(r.valor) || 0, html: `<div class="regalo-item"><div class="ico">${icono(clave, r)}${r.valor ? `<span class="monedas">${r.valor}</span>` : ''}</div><div class="efecto contorno">${esc(a.efecto(Number(r.cantidad) || 1))}</div></div>` });
+  }
+  $('#leyenda-rojo').innerHTML = '<div class="l-titulo villano contorno">😈 Le bajan</div>' + cols.sabotaje.sort((x, y) => x.v - y.v).slice(0, 8).map((c) => c.html).join('');
+  $('#leyenda-azul').innerHTML = '<div class="l-titulo heroe contorno">💪 Le suben</div>' + cols.ayuda.sort((x, y) => x.v - y.v).slice(0, 8).map((c) => c.html).join('');
+  ajustarHud();
+}
+function pintarRanking() {
+  for (const [bando, id] of [['sabotaje', '#rank-rojo'], ['ayuda', '#rank-azul']]) {
+    const lista = [...ranking[bando].entries()].sort((a, b) => b[1] - a[1]).slice(0, 3);
+    const el = $(id);
+    el.classList.toggle('con', lista.length > 0);
+    el.querySelector('ol').innerHTML = lista.map(([u, v], i) => `<li><span>${['🥇', '🥈', '🥉'][i]} ${esc(u)}</span><span class="m">${v}</span></li>`).join('');
+  }
+}
+const GRANDES = ['cohete', 'globo', 'bola', 'rayo', 'avalancha', 'ruleta'];
+// m = { accion, cantidad, repeticiones, usuario, clave, regalo, emoji, valor }
+function recibirRegalo(m) {
+  const a = ACCIONES[m.accion];
+  if (!a || !esc_) return;
+  const usuario = m.usuario || 'Anónimo';
+  const reps = Math.max(1, Math.min(Number(m.repeticiones) || 1, 200));
+  const cantidad = Math.max(1, Number(m.cantidad) || 1);
+  const total = Math.min(cantidad * reps, 999999);
+  if (m.valor > 0) { ranking[a.bando].set(usuario, (ranking[a.bando].get(usuario) || 0) + m.valor); pintarRanking(); }
+  const r = (m.clave && E().regalos[m.clave]) || {};
+  const kc = `${usuario}|${m.clave || m.regalo}|${m.accion}`;
+  const ahora = performance.now();
+  let co = combos.get(kc);
+  const grande = GRANDES.includes(m.accion);
+  if (!co || ahora - co.t > 2500 || grande) co = { total: 0, reps: 0 };
+  co.total += total; co.reps += reps; co.t = ahora;
+  combos.set(kc, co);
+  if (combos.size > 200) for (const [k, v] of combos) if (ahora - v.t > 5000) combos.delete(k);
+  const mostrado = ['subir', 'globo', 'cohete', 'bajar', 'bola', 'rayo', 'avalancha'].includes(m.accion) ? co.total * multiplicador() : co.total;
+  popup(`<span class="icono">${icono(m.clave || '', { ...r, emoji: m.emoji || r.emoji })}</span><span class="txt">${a.texto(esc(usuario), mostrado)}<span class="regalo">${esc(m.regalo || r.nombre || '')}${co.reps > 1 ? ' ×' + co.reps : ''}</span></span>`, CLASE[a.bando], grande, kc);
+  if (m.accion === 'win_mas' || m.accion === 'win_menos') {
+    E().wins = Math.max(0, (Number(E().wins) || 0) + (m.accion === 'win_mas' ? total : -total));
+    guardarWins();
+    pintarWins(m.accion === 'win_mas');
+    sonidos.play(m.accion === 'win_mas' ? 'punto' : 'hielo');
+    return;
+  }
+  if (!enJuego()) return;
+  switch (m.accion) {
+    case 'subir': subir(total); break;
+    case 'globo': subir(total, 'globo'); break;
+    case 'cohete': subir(total, 'cohete'); break;
+    case 'escudo': ponerEscudo(Math.min(total, 300)); break;
+    case 'ruleta': ruleta(Math.min(cantidad * reps, 300)); break;
+    case 'bajar': if (!bloqueado()) bajar(total); break;
+    case 'bola': bolaGigante(total); break;
+    case 'rayo': rayo(total); break;
+    case 'avalancha': avalancha(total); break;
+    case 'congelar': if (!bloqueado()) congelar(Math.min(total, 120)); break;
+  }
+}
+function regaloDePrueba(accion, mayor = false) {
+  const pares = Object.entries(E().regalos).filter(([, r]) => r.accion === accion).sort(([, a], [, b]) => (a.valor || 0) - (b.valor || 0));
+  const [clave, r] = (mayor ? pares[pares.length - 1] : pares[0]) || ['', { cantidad: { subir: 10, globo: 120, cohete: 300, escudo: 15, ruleta: 20, bajar: 10, bola: 60, rayo: 120, avalancha: 300, congelar: 8 }[accion] || 1 }];
+  recibirRegalo({ accion, cantidad: r.cantidad, repeticiones: 1, usuario: elegir(NOMBRES_PRUEBA), clave, regalo: r.nombre || clave, emoji: r.emoji, valor: Number(r.valor) || 1 });
+}
+
+// ---------------------------------------------------------------------
+//  Conexión con la app
+// ---------------------------------------------------------------------
+async function cargarConfig() {
+  try { const r = await fetch('/api/config', { cache: 'no-store' }); if (r.ok) aplicarConfig(await r.json()); } catch { /* valores por defecto */ }
+}
+function conectar() {
+  if (!location.protocol.startsWith('http')) return;
+  let ws;
+  try { ws = new WebSocket(`ws://${location.host}/ws`); } catch { return; }
+  ws.onmessage = (e) => {
+    let m; try { m = JSON.parse(e.data); } catch { return; }
+    if (m.tipo === 'escalada') recibirRegalo(m);
+    else if (m.tipo === 'control' && m.orden === 'reiniciar') reiniciarTodo();
+    else if (m.tipo === 'config') cargarConfig();
+    else if (m.tipo === 'imagenes_regalos') cargarImagenesRegalos();
+  };
+  ws.onclose = () => setTimeout(conectar, 1500);
+  ws.onerror = () => {};
+}
+function reiniciarTodo() {
+  if (estado.fase === 'cargando') return;
+  ranking.sabotaje.clear(); ranking.ayuda.clear(); pintarRanking();
+  anims.length = 0;
+  volverAlCampamento();
+}
+
+// ---------------------------------------------------------------------
+//  Teclado (pruebas sin directo)
+// ---------------------------------------------------------------------
+const NOMBRES_PRUEBA = ['Pepe_23', 'LaMari_08', 'xX_Dani_Xx', 'Lucia.bcn', 'ElTito99', 'Manue_Flo', 'saraa_mx', 'Javi_Gamer', 'NachoNoche', 'Valen_ar'];
+addEventListener('keydown', (e) => {
+  sonidos.iniciar();
+  if (menuAbierto() || window.__movEditando) return;
+  if (e.code === 'Escape' && !$('#ayuda-teclas').classList.contains('oculto')) { $('#ayuda-teclas').classList.add('oculto'); e.stopImmediatePropagation(); return; }
+  const id = accionDeTecla(e.code);
+  if (!id) return;
+  if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
+  teclasMov.add(e.code);
+  if (e.repeat) return;
+  const c = CONTROLES.find((x) => x.id === id);
+  if (c.prueba) regaloDePrueba(...c.prueba);
+  else if (id === 'saltar') saltar();
+  else if (id === 'cam_centrar') cam.centrando = true;
+  else if (id === 'reiniciar') reiniciarTodo();
+  else if (id === 'pausa') { estado.pausa = !estado.pausa; pintarMenu(); }
+  else if (id === 'ayuda') $('#ayuda-teclas').classList.toggle('oculto');
+});
+// chuleta de teclas (con las teclas que haya elegido el streamer)
+function pintarChuleta() {
+  const t = (id) => controles.teclas[id].filter(Boolean).map((c) => `<b>${esc(nombreTecla(c))}</b>`).join('/') || '—';
+  $('#ayuda-teclas').innerHTML = '<div class="intro-titulo">🎮 CONTROLES</div>' +
+    `${t('adelante')} ${t('izquierda')} ${t('atras')} ${t('derecha')} moverte · ${t('correr')} correr · ${t('saltar')} saltar<br>` +
+    `${{ raton: 'haz clic en el juego y mueve el ratón', derecho: 'clic derecho y arrastra', izquierdo: 'arrastra el ratón' }[modoCamara()]} o ${t('cam_izq')}/${t('cam_der')} para girar la cámara · rueda para acercar · ${t('cam_centrar')} cámara detrás<br>` +
+    `<b>REGALOS DE PRUEBA</b>: ${t('p_subir')}/${t('p_subir2')} subir · ${t('p_globo')} globos · ${t('p_cohete')} cohete · ${t('p_escudo')} escudo · ${t('p_ruleta')} ruleta · ` +
+    `${t('p_bajar')} resbalón · ${t('p_bola')} bola · ${t('p_rayo')} rayo · ${t('p_avalancha')} avalancha · ${t('p_congelar')} congelar<br>` +
+    `${t('reiniciar')} volver al campamento · ${t('pausa')} pausa · ${t('ayuda')} ver estos controles · <b>Esc</b> menú y ajustes<br>` +
+    `<div class="intro-salir">Pulsa ${t('ayuda')} o <b>Esc</b> para cerrar</div>`;
+}
+pintarChuleta();
+// cambiar teclas (menú → Controles)
+let capturando = null;
+function pintarControles() {
+  let html = '';
+  for (const c of CONTROLES) {
+    if (c.grupo) { html += `<div class="m-grupo">${esc(c.grupo)}</div>`; continue; }
+    const botones = [0, 1].map((h) => `<button class="m-texto m-tecla" data-id="${c.id}" data-h="${h}">${esc(nombreTecla(controles.teclas[c.id][h]))}</button>`).join('');
+    html += `<div class="m-fila"><span>${esc(c.nombre)}</span><span class="m-bot">${botones}</span></div>`;
+  }
+  $('#m-teclas').innerHTML = html;
+  $('#m-intro').checked = controles.intro;
+  $('#m-correr').checked = controles.correrSiempre;
+}
+$('#m-teclas').addEventListener('click', (e) => {
+  const b = e.target.closest('.m-tecla');
+  if (!b) return;
+  pintarControles();
+  const nuevo = $(`#m-teclas .m-tecla[data-id="${b.dataset.id}"][data-h="${b.dataset.h}"]`);
+  capturando = { id: b.dataset.id, hueco: +b.dataset.h };
+  nuevo.classList.add('esperando'); nuevo.textContent = 'Pulsa una tecla…';
+});
+// mientras se espera la tecla nueva, se la queda esta función (antes que el menú y el juego)
+addEventListener('keydown', (e) => {
+  if (!capturando) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  const { id, hueco } = capturando;
+  capturando = null;
+  if (e.code !== 'Escape') {
+    // si otra acción ya usaba esa tecla, se la quitamos para que no hagan dos cosas a la vez
+    for (const lista of Object.values(controles.teclas)) for (let h = 0; h < 2; h++) if (lista[h] === e.code) lista[h] = null;
+    controles.teclas[id][hueco] = e.code === 'Backspace' || e.code === 'Delete' ? null : e.code;
+    guardarControles(); pintarChuleta();
+  }
+  pintarControles();
+}, true);
+$('#m-intro').onchange = (e) => { controles.intro = e.target.checked; guardarControles(); };
+$('#m-correr').onchange = (e) => { controles.correrSiempre = e.target.checked; guardarControles(); };
+$('#m-restaurar').onclick = () => {
+  for (const c of CONTROLES) if (c.id) controles.teclas[c.id] = [...c.teclas];
+  guardarControles(); pintarControles(); pintarChuleta();
+};
+addEventListener('pointerdown', () => { sonidos.iniciar(); $('#aviso-sonido').classList.add('oculto'); });
+$('#aviso-sonido').onclick = () => { sonidos.iniciar(); $('#aviso-sonido').classList.add('oculto'); };
+
+// ---------------------------------------------------------------------
+//  Menú (Esc). El juego NO se para.
+// ---------------------------------------------------------------------
+const menuAbierto = () => !$('#menu').classList.contains('oculto');
+function abrirMenu() { pintarMenu(); $('#menu').classList.remove('oculto'); }
+function cerrarMenu() { $('#menu').classList.add('oculto'); }
+addEventListener('keydown', (e) => {
+  if (e.code !== 'Escape' || e.repeat || window.__movEditando) return;
+  if (!$('#ayuda-teclas').classList.contains('oculto')) return;
+  e.preventDefault();
+  if (menuAbierto()) cerrarMenu(); else abrirMenu();
+}, true);
+// Esc con el ratón atrapado: el navegador lo suelta (y no avisa de la tecla) → se abre el menú, como en el árbol.
+// Si se suelta porque el streamer se ha ido a otra ventana (LIVE Studio, OBS…) no se abre nada.
+document.addEventListener('pointerlockchange', () => {
+  if (document.pointerLockElement === canvas || menuAbierto()) return;
+  setTimeout(() => { if (document.hasFocus() && document.pointerLockElement !== canvas && !menuAbierto()) abrirMenu(); }, 150);
+});
+$('#m-cerrar').onclick = () => {
+  cerrarMenu();
+  if (modoCamara() === 'raton') try { canvas.requestPointerLock?.()?.catch?.(() => {}); } catch { /* hará falta un clic */ }
+};
+$('#menu').addEventListener('pointerdown', (e) => { if (e.target.id === 'menu') cerrarMenu(); });
+$$('.m-pestanas button').forEach((b) => {
+  b.onclick = () => {
+    $$('.m-pestanas button').forEach((x) => x.classList.toggle('activa', x === b));
+    $$('.m-sec').forEach((s) => s.classList.toggle('activa', s.dataset.tab === b.dataset.tab));
+  };
+});
+const NUMEROS = ['meta', 'meta_wins', 'aguantar', 'reinicio_segundos'];
+const LIMITES = { meta: [100, 100000], meta_wins: [1, 1000], aguantar: [1, 120], reinicio_segundos: [4, 60] };
+function pintarMenu() {
+  if (!$('#m-wins')) return;
+  $('#m-wins').textContent = Number(E().wins) || 0;
+  $('#m-ver-wins').checked = E().ver_wins !== false;
+  $('#m-cam-vuelve').checked = E().camara_vuelve === true;
+  $('#m-cam-modo').value = modoCamara();
+  pintarWinsRegalo(); pintarControles();
+  for (const k of NUMEROS) $('#m-' + k).textContent = E()[k] ?? POR_DEFECTO[k];
+  $('#m-pausa').textContent = estado.pausa ? '▶ Seguir' : '⏸ Pausar';
+  $$('#m-calidad button').forEach((b) => b.classList.toggle('activa', b.dataset.cal === (CFG.calidad || 'auto')));
+  const vol = CFG.sonido?.volumen ?? 0.7;
+  $('#m-volumen').value = vol; $('#m-volumen-v').textContent = Math.round(vol * 100) + '%';
+  $('#m-hud').checked = E().ver_regalos !== false;
+  $('#m-ranking').checked = E().ver_ranking !== false;
+  $('#m-pruebas').innerHTML = [['sabotaje', 'rojo', '😈 Le bajan'], ['ayuda', 'azul', '💪 Le suben']].map(([bando, cls, titulo]) => `<div class="m-equipo ${cls}"><div class="m-grupo">${titulo}</div>${
+    Object.entries(E().regalos || {}).filter(([, r]) => ACCIONES[r.accion]?.bando === bando).sort(([, a], [, b]) => (a.valor || 0) - (b.valor || 0))
+      .map(([clave, r]) => `<button class="m-prueba" data-clave="${esc(clave)}"><span class="i">${icono(clave, r)}</span><span>${esc(ACCIONES[r.accion].efecto(Number(r.cantidad) || 1))}</span></button>`).join('')
+  }</div>`).join('');
+  $$('#m-pruebas .m-prueba').forEach((b) => {
+    b.onclick = () => {
+      const r = E().regalos[b.dataset.clave];
+      sonidos.iniciar();
+      recibirRegalo({ accion: r.accion, cantidad: r.cantidad, repeticiones: 1, usuario: elegir(NOMBRES_PRUEBA), clave: b.dataset.clave, regalo: r.nombre || b.dataset.clave, emoji: r.emoji, valor: Number(r.valor) || 1 });
+    };
+  });
+}
+let guardandoMenu = Promise.resolve();
+function guardarDesdeMenu(cambios = {}, cambiosRaiz = {}) {
+  guardandoMenu = guardandoMenu.then(async () => {
+    try {
+      const actual = await (await fetch('/api/config', { cache: 'no-store' })).json();
+      await fetch('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...actual, ...cambiosRaiz, escalada: { ...(actual.escalada || {}), ...cambios } }) });
+    } catch { /* sin servidor: solo en esta sesión */ }
+  });
+}
+$$('#menu [data-wins]').forEach((b) => {
+  b.onclick = () => {
+    E().wins = Math.max(0, (Number(E().wins) || 0) + Number(b.dataset.wins));
+    pintarWins(Number(b.dataset.wins) > 0); guardarWins(); pintarMenu();
+  };
+});
+// cuántas wins suma / quita cada regalo de wins (de serie 1) y mostrar u ocultar el contador
+const regalosDe = (accion) => Object.values(E().regalos || {}).filter((r) => r.accion === accion);
+function pintarWinsRegalo() {
+  for (const accion of ['win_mas', 'win_menos']) {
+    const lista = regalosDe(accion);
+    $(`#m-wreg-${accion}-fila`).style.display = lista.length ? '' : 'none';
+    $('#m-wreg-' + accion).textContent = lista.length ? Math.max(1, Number(lista[0].cantidad) || 1) : 1;
+  }
+}
+let guardandoWreg = Promise.resolve();
+$$('#menu [data-wreg]').forEach((b) => {
+  b.onclick = () => {
+    const accion = b.dataset.wreg, lista = regalosDe(accion);
+    if (!lista.length) return;
+    const n = Math.max(1, Math.min(100, (Number(lista[0].cantidad) || 1) + Number(b.dataset.d)));
+    for (const r of lista) r.cantidad = n;
+    pintarWinsRegalo(); pintarLeyenda();
+    guardandoWreg = guardandoWreg.then(async () => {
+      try {
+        const actual = await (await fetch('/api/config', { cache: 'no-store' })).json();
+        for (const r of Object.values(actual.escalada?.regalos || {})) if (r.accion === accion) r.cantidad = n;
+        await fetch('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(actual) });
+      } catch { /* sin servidor: solo en esta sesión */ }
+    });
+  };
+});
+$('#m-cam-modo').onchange = (e) => { E().camara_modo = e.target.value; guardarDesdeMenu({ camara_modo: e.target.value }); };
+$('#m-cam-vuelve').onchange = (e) => { E().camara_vuelve = e.target.checked; cam.tocado = reloj; guardarDesdeMenu({ camara_vuelve: e.target.checked }); };
+$('#m-ver-wins').onchange =(e) => { E().ver_wins = e.target.checked; pintarWins(); guardarDesdeMenu({ ver_wins: e.target.checked }); };
+$('#m-wins-cero').onclick = () => { E().wins = 0; pintarWins(); guardarWins(); pintarMenu(); };
+$$('#menu [data-num]').forEach((b) => {
+  b.onclick = () => {
+    const k = b.dataset.num, [min, max] = LIMITES[k];
+    const v = Math.round(Math.min(max, Math.max(min, Number(E()[k] ?? POR_DEFECTO[k]) + Number(b.dataset.d))));
+    E()[k] = v;
+    if (k === 'meta') { construirCarteles(); ultimoTextoAltura = ''; }
+    if (k === 'meta_wins') pintarWins();
+    pintarMenu();
+    guardarDesdeMenu({ [k]: v });
+  };
+});
+$('#m-reset').onclick = () => { reiniciarTodo(); };
+$('#m-pausa').onclick = () => { estado.pausa = !estado.pausa; pintarMenu(); };
+$$('#m-calidad button').forEach((b) => { b.onclick = () => { CFG.calidad = b.dataset.cal; aplicarCalidad(); pintarMenu(); guardarDesdeMenu({}, { calidad: b.dataset.cal }); }; });
+$('#m-volumen').oninput = (e) => {
+  const v = Number(e.target.value);
+  CFG.sonido = { ...(CFG.sonido || {}), volumen: v };
+  sonidos.configurar(CFG);
+  $('#m-volumen-v').textContent = Math.round(v * 100) + '%';
+};
+$('#m-volumen').onchange = () => guardarDesdeMenu({}, { sonido: CFG.sonido });
+$('#m-hud').onchange = (e) => { E().ver_regalos = e.target.checked; aplicarVisibles(); guardarDesdeMenu({ ver_regalos: e.target.checked }); };
+$('#m-ranking').onchange = (e) => { E().ver_ranking = e.target.checked; aplicarVisibles(); guardarDesdeMenu({ ver_ranking: e.target.checked }); };
+function aplicarVisibles() {
+  for (const e of ['rojo', 'azul']) {
+    $(`#leyenda-${e}`).classList.toggle('oculto', E().ver_regalos === false);
+    $(`#rank-${e}`).classList.toggle('oculto', E().ver_ranking === false);
+  }
+}
+
+// ---------- Mover y cambiar el tamaño de los carteles (menú · Pantalla) ----------
+var editorOverlays = crearEditorOverlays({ juego: 'escalada', piezas: [
+  { sel: '#titulo', nombre: 'Título' }, { sel: '#altura', nombre: 'Altura' }, { sel: '#fila', nombre: 'Wins y récord' },
+  { sel: '#estados', nombre: 'Escudo / ruleta' }, { sel: '#sello', nombre: 'TikJaleo' },  { sel: '#leyenda-rojo', nombre: 'Regalos que bajan' }, { sel: '#leyenda-azul', nombre: 'Regalos que suben' },
+  { sel: '#rank-rojo', nombre: 'Ranking saboteadores', clase: 'con' }, { sel: '#rank-azul', nombre: 'Ranking ayudantes', clase: 'con' },
+  { sel: '#popups', nombre: 'Avisos de regalos' },
+] });
+$('#m-mover').onclick = () => { cerrarMenu(); editorOverlays.abrir(); };
+
+let ultimo = performance.now();
+function bucle(ahora) {
+  requestAnimationFrame(bucle);
+  paso(ahora);
+}
+// seguro anti-pausa: si la ventana se minimiza o queda tapada y Windows deja de pintarla,
+// el juego sigue avanzando igual (los regalos del directo no se quedan esperando)
+setInterval(() => { const ahora = performance.now(); if (window.listo && ahora - ultimo > 250) paso(ahora, 0.12); }, 100);
+function paso(ahora, maxDt = 0.05) {
+  let dt = Math.min(maxDt, (ahora - ultimo) / 1000);
+  ultimo = ahora;
+  if (estado.pausa) dt = 0;
+  reloj += dt;
+  moverAnims(dt);
+  moverEscalador(dt);
+  colocarEscalador(dt);
+  moverBolas(dt);
+  moverTrozos(dt);
+  actualizarCima(dt);
+  actualizarEstados(dt);
+  poseEscalador(dt);
+  actualizarCamara(dt);
+  actualizarCielo();
+  moverParticulas(dt);
+  moverCopos(dt);
+  moverEtiquetas(dt);
+  pintarAltura();
+  llamas.forEach((l, i) => { l.scale.set(1 + Math.sin(reloj * 17 + i) * 0.12, 1 + Math.sin(reloj * 23 + i * 2) * 0.25, 1); });
+  if (llamas.luz) llamas.luz.intensity = 26 + Math.sin(reloj * 19) * 6;
+  if (bandera?.material.userData.sh) bandera.material.userData.sh.uniforms.uT.value = reloj;
+  medirFps(dt);
+  composer.render();
+}
+
+// ---------------------------------------------------------------------
+//  Arranque
+// ---------------------------------------------------------------------
+(async () => {
+  ajustar();
+  aplicarConfig(CFG);
+  await cargarConfig();
+  $('#carga-barra').style.width = '10%';
+  await cargarModelos((k) => { $('#carga-barra').style.width = (10 + k * 40) + '%'; });
+  await new Promise((r) => setTimeout(r, 30));
+  construirTerreno();
+  $('#carga-barra').style.width = '60%';
+  await new Promise((r) => setTimeout(r, 30));
+  construirCamino();
+  construirBordes();
+  construirDecorado();
+  construirLejanas();
+  construirNubes();
+  construirCampamento();
+  construirCarteles();
+  $('#carga-barra').style.width = '75%';
+  esc_ = crearEstadoEscalador();
+  colocarEscalador(1);
+  actualizarCamara(1, true);
+  actualizarCielo();
+  aplicarCalidad();
+  pintarWins(); pintarRecord(); pintarRanking(); pintarAltura();
+  cargarImagenesRegalos();
+  conectar();
+  requestAnimationFrame(bucle);
+  await renderer.compileAsync?.(scene, camera).catch(() => {});
+  for (let i = 0; i < 4; i++) await new Promise((r) => requestAnimationFrame(r));
+  $('#carga-barra').style.width = '100%';
+  $('#carga').classList.add('fuera');
+  setTimeout(() => $('#carga')?.remove(), 800);
+  estado.fase = 'jugando';
+  if (sonidos.iniciar() !== 'running') $('#aviso-sonido').classList.remove('oculto');
+  // la chuleta de controles sale al abrir (se puede quitar en el menú → Controles)
+  if (location.search.includes('prueba') || (controles.intro && /Electron/i.test(navigator.userAgent) && !location.search.includes('grabar'))) $('#ayuda-teclas').classList.remove('oculto');
+  window.listo = true;
+  window.__esc = { get esc() { return esc_; }, estado, recibirRegalo, regaloDePrueba, CAMINO, camera, cam, metrosAReal, realAMetros, puntoCamino, ponerGlobos, soplo,
+    get vueltas() { return vueltasBajo; },
+    ir: (m) => { let d = metrosAReal(m), v = 0; while (-d > Z_SALTO_BAJA) { d += REP; v++; } ponerVueltas(v); esc_.dist = esc_.objetivo = d; }, foto: (q = 0.88) => { composer.render(); return renderer.domElement.toDataURL('image/jpeg', q); } };
+})();
