@@ -109,6 +109,14 @@
   .juego + .juego{margin-top:28px}
   .juego.alt{background:linear-gradient(135deg,rgba(212,42,53,.14),rgba(60,110,230,.14))}
   .juego img{aspect-ratio:auto;object-fit:cover}
+  .juego.esc{background:linear-gradient(135deg,rgba(255,165,40,.16),rgba(80,140,230,.12))}
+  .chapa.nuevo{background:linear-gradient(#ffdf4a,#ff9d1a);color:#4a1800;border-color:#fff3}
+  /* Portadas */
+  .portadas{display:grid;grid-template-columns:repeat(4,1fr);gap:18px;margin:0 0 34px}
+  .portadas a{position:relative;display:block;border-radius:18px;overflow:hidden;border:1px solid var(--borde);box-shadow:0 14px 34px rgba(0,0,0,.5);transition:transform .2s,box-shadow .2s}
+  .portadas a:hover{transform:translateY(-4px) scale(1.02);box-shadow:0 20px 44px rgba(0,0,0,.6)}
+  .portadas img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover}
+  .portadas .etq{position:absolute;top:10px;right:10px;background:linear-gradient(#ffdf4a,#ff9d1a);color:#4a1800;font-weight:900;font-size:.75em;padding:4px 11px;border-radius:999px;border:2px solid #fff;transform:rotate(5deg);box-shadow:0 4px 12px rgba(0,0,0,.45)}
   .pronto{margin-top:22px;text-align:center;color:var(--suave);font-size:.95em}
   .pronto b{color:var(--oro)}
 
@@ -160,6 +168,8 @@
     .pasos,.funciones{grid-template-columns:1fr}
     .juego{grid-template-columns:1fr;padding:24px}
     .juego video{max-width:300px;margin:0 auto} .juego img{width:100%}
+    .portadas{grid-template-columns:1fr 1fr;gap:12px}
+    .portadas .etq{top:5px;right:5px;font-size:.55em;padding:2px 7px;border-width:1px}
     .regalos{grid-template-columns:1fr}
     .precios{grid-template-columns:1fr}
   }
@@ -240,9 +250,15 @@
     <div class="titulo">
       <span class="chapa">Juegos</span>
       <h2>Los regalos mandan</h2>
-      <p>Tres juegos incluidos en tu suscripción. Tú eliges qué hace cada regalo y cuánto.</p>
+      <p>Todos los juegos van incluidos en tu suscripción. Tú eliges qué hace cada regalo y cuánto.</p>
     </div>
-    <div class="juego">
+    <div class="portadas">
+      <a href="#j-arbol"><img src="img/portada-arbol.jpg" alt="Decora el árbol" loading="lazy"></a>
+      <a href="#j-escalada"><img src="img/portada-escalada.jpg" alt="La Gran Escalada" loading="lazy"><span class="etq">¡MUY PRONTO!</span></a>
+      <a href="#j-batalla"><img src="img/portada-batalla.jpg" alt="Batalla de muñecos" loading="lazy"></a>
+      <a href="#j-yeti"><img src="img/portada-yeti.jpg" alt="La noche del yeti" loading="lazy"></a>
+    </div>
+    <div class="juego" id="j-arbol">
       <video src="img/juego.mp4" poster="img/juego.jpg" autoplay muted loop playsinline preload="none" aria-label="Vídeo del juego Decora el árbol: el público cuelga bolas, llega un apagón y un gato tira las bolas"></video>
       <div>
         <span class="chapa">🎄 Navidad</span>
@@ -255,7 +271,20 @@
       </div>
     </div>
 
-    <div class="juego alt">
+    <div class="juego esc" id="j-escalada">
+      <video src="img/escalada.mp4" poster="img/escalada-video.jpg" autoplay muted loop playsinline preload="none" aria-label="Vídeo de La Gran Escalada: el elfo sube la montaña con globos y una bola de nieve lo tira hacia atrás"></video>
+      <div>
+        <span class="chapa nuevo">🏔️ ¡Muy pronto!</span>
+        <h3>La Gran Escalada</h3>
+        <p>Un elfo tiene que subir una montaña nevada hasta la cima. Tu público decide: unos regalos lo empujan hacia arriba con globos o un cohete, y otros le lanzan bolas de nieve, rayos y avalanchas que lo mandan para abajo… incluso por debajo de la salida. Si aguanta en la cima, ¡+1 win!</p>
+        <div class="regalos">
+          <div class="ayuda"><h4>💚 Regalos que ayudan</h4><ul><li>Globos y cohete para subir</li><li>Escudo contra las bolas</li><li>Ruleta de impulso</li></ul></div>
+          <div class="sabo"><h4>💥 Regalos que sabotean</h4><ul><li>Bolas de nieve gigantes</li><li>Rayos y avalanchas</li><li>Congelar al elfo</li></ul></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="juego alt" id="j-batalla">
       <video src="img/batalla.mp4" poster="img/batalla-video.jpg" autoplay muted loop playsinline preload="none" aria-label="Vídeo de Batalla de muñecos: los regalos lanzan bolas y una avalancha tumba al muñeco azul"></video>
       <div>
         <span class="chapa">⛄ Por equipos</span>
@@ -268,7 +297,7 @@
       </div>
     </div>
 
-    <div class="juego">
+    <div class="juego" id="j-yeti">
       <video src="img/yeti.mp4" poster="img/yeti-video.jpg" autoplay muted loop playsinline preload="none" aria-label="Vídeo de La noche del yeti: el público le tira bolas, lo cura y una avalancha lo derriba"></video>
       <div>
         <span class="chapa">👹 Acción</span>
@@ -332,7 +361,7 @@
       <details><summary>Windows dice «Windows protegió tu PC». ¿Es normal?</summary><p>Sí. Sale con los programas nuevos. Pulsa <b>Más información</b> y luego <b>Ejecutar de todas formas</b>.</p></details>
       <details><summary>¿Cómo pongo el juego en mi directo?</summary><p>En la app pulsa <b>Jugar</b>. Después, en TikTok LIVE Studio o en OBS, añade una fuente de <b>Captura de ventana</b> y elige la ventana del juego. La ventana ya es vertical, perfecta para TikTok.</p></details>
       <details><summary>¿Cómo se suscribe uno?</summary><p>Pulsa <b>Suscribirme</b> aquí en la web (también desde el móvil) o dentro de la app. Creas tu cuenta con tu email, pagas en una página segura de Stripe (tarjeta, Apple Pay o Google Pay) y la app se desbloquea sola en unos segundos.</p></details>
-      <details><summary>¿Qué juegos tiene?</summary><p>Ahora mismo tres: <b>Decora el árbol</b>, <b>Batalla de muñecos</b> y <b>La noche del yeti</b>. Todos van incluidos y los que vayan saliendo llegan solos.</p></details>
+      <details><summary>¿Qué juegos tiene?</summary><p>Ahora mismo tres: <b>Decora el árbol</b>, <b>Batalla de muñecos</b> y <b>La noche del yeti</b>, y muy pronto llega <b>La Gran Escalada</b>. Todos van incluidos y los que vayan saliendo llegan solos.</p></details>
       <details><summary>¿Hay permanencia?</summary><p>No. Puedes cancelar cuando quieras desde el enlace que viene en los correos de pago que te envía Stripe.</p></details>
       <details><summary>¿Los juegos nuevos se pagan aparte?</summary><p>No. Todos los juegos que vayan saliendo están incluidos en tu suscripción y llegan solos con las actualizaciones.</p></details>
     </div>
